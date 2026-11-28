@@ -12,6 +12,13 @@ everything runs locally with free, open models: answers come from DeepSeek on
 your own Ollama server, the same setup CppLocalLlmCodeAssist uses.
 `--llm anthropic` sends questions to Anthropic through the Anthropic API instead.
 
+![Demo: wake reply, weather, a timer, time, volume, a plugin and a DeepSeek answer](docs/demo.gif)
+
+*A real session on Windows in `--text` mode (the same pipeline as voice, minus
+the microphone; the "You:" echo lines are trimmed): skills answer instantly, the dice come from a C plugin, and
+only the last question reaches DeepSeek. Regenerate with
+`python3 docs/render_demo.py docs/demo.txt docs/demo.gif`.*
+
 ```mermaid
 flowchart LR
     Mic["Microphone<br/>(miniaudio, 16 kHz)"] --> VAD["Segmenter<br/>energy VAD"]
@@ -610,7 +617,7 @@ src/
 plugins/          sample C plugin (dice) and hc_add_plugin()
 tests/            GoogleTest suites, one file per component (151 tests, all offline),
                   including the plugin loader against the real dice plugin
-docs/             demo GIF
+docs/             demo GIF, its transcript and the script that renders it
 actions.example.json     sample ~/actions.json
 hey-computer.example.json  sample ~/hey-computer.json
 b.ps1 bt.ps1 r.ps1  build / build+test / build+run

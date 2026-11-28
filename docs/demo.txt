@@ -1,0 +1,17 @@
+[info] llm: DeepSeek deepseek-r1:8b via Ollama at http://127.0.0.1:11434
+[info] plugin: dice (dice.dll)
+> hey computer
+Computer: Mm-hmm?
+> Hey Computer, what's the weather?
+Computer: In Melbourne it's 14 degrees with overcast skies. Today has a high of 18 and a low of 13, and an 84 percent chance of rain.
+> hey computer set a timer for 5 seconds
+Computer: Okay, a timer for 5 seconds, starting now.
+> what time is it
+Computer: It's 5:45 AM.
+> what's the volume
+Computer: The volume is 48 percent.
+> roll two dice
+Computer: You rolled a 4 and a 3, 7 in total.
+Computer: Your timer for 5 seconds is done.
+> hey computer, in one sentence, why is the sky blue?
+DeepSeek: The sky appears blue because the Earth's atmosphere scatters the shorter wavelengths of sunlight, like blue, more than the longer ones.
