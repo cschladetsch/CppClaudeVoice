@@ -44,4 +44,25 @@ std::expected<void, std::string> HttpDownload(std::string_view url,
     return {};
 }
 
+std::expected<std::string, std::string> HttpGetText(std::string_view url, std::chrono::seconds timeout,
+                                                    std::size_t maxBytes) {
+    std::string body;
+    bool tooBig = false;
+    auto status = HttpGet(
+        url,
+        [&](std::span<const char> chunk) {
+            if (body.size() + chunk.size() > maxBytes) {
+                tooBig = true;
+                return false;
+            }
+            body.append(chunk.data(), chunk.size());
+            return true;
+        },
+        {}, timeout);
+    if (tooBig) return std::unexpected(std::format("GET {}: response over {} bytes", url, maxBytes));
+    if (!status) return std::unexpected(status.error());
+    if (*status != 200) return std::unexpected(std::format("GET {} returned HTTP {}", url, *status));
+    return body;
+}
+
 }  // namespace hc

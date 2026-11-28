@@ -1,10 +1,15 @@
 # CppComputerVoice
 
-An always-on voice assistant in C++23. Say **"Hey Computer"**, ask a question,
-and hear the answer. By default everything runs locally with free, open
-models: the answer comes from DeepSeek on your own Ollama server, the same
-setup CppLocalLlmCodeAssist uses. `--llm anthropic` sends questions to Anthropic
-through the Anthropic API instead.
+An always-on, Alexa-style voice assistant in C++23. Say **"Hey Computer"**
+(configurable with `--wake-word`), then ask a question or give a command:
+*"what's the weather"*, *"set a timer for ten minutes"*, *"open Explorer"*,
+or anything else. Built-in skills answer live requests themselves (time,
+date, weather from Open-Meteo, timers and reminders, opening apps, folders
+and websites, web search) and your own phrases in `~/actions.json` run
+PowerShell commands you write. Everything else goes to the LLM. By default
+everything runs locally with free, open models: answers come from DeepSeek on
+your own Ollama server, the same setup CppLocalLlmCodeAssist uses.
+`--llm anthropic` sends questions to Anthropic through the Anthropic API instead.
 
 ```mermaid
 flowchart LR
@@ -12,7 +17,9 @@ flowchart LR
     VAD -->|utterance| Wake["whisper tiny.en<br/>first 2.5 s"]
     Wake -->|"'Hey Computer …'"| STT["whisper base.en<br/>full utterance"]
     Wake -->|"bare 'Hey Computer'"| Chime["chime, wait for question"] --> STT
-    STT -->|text| LLM{"--llm"}
+    STT -->|text| Skills{"SkillSet<br/>actions.json, help, timers,<br/>clock, weather, open"}
+    Skills -->|handled| TTS
+    Skills -->|no skill matched| LLM{"--llm"}
     LLM -->|"deepseek (default)"| Ollama["Ollama /api/chat<br/>deepseek-r1:8b"]
     LLM -->|anthropic| API["Anthropic Messages API<br/>anthropic-opus-5-5"]
     Ollama -->|reply| TTS["Piper TTS<br/>sentence pipeline"]
@@ -25,7 +32,9 @@ flowchart LR
 |---|---|---|
 | Audio I/O | [miniaudio](https://miniaud.io) 0.11.26 | Single file, WASAPI/CoreAudio/ALSA/Pulse, resamples to 16 kHz for us |
 | Voice activity | `Segmenter` (in-tree) | Adaptive-noise-floor energy gate with pre-roll and hangover; cheap enough to run forever |
-| Wake word | whisper.cpp `tiny.en` + fuzzy matcher | No training or vendor keys; tolerant of "hey cloud", "hey clod", "heyanthropic" |
+| Wake word | whisper.cpp `tiny.en` + fuzzy matcher | No training or vendor keys; tolerant of "hey compuer", "hey compute her", "heycomputer" |
+| Skills | `SkillSet` (in-tree) pattern rules | Local models have no tool calling; rules are instant, predictable and testable |
+| Weather | [Open-Meteo](https://open-meteo.com) forecast + geocoding, location from geojs.io / ipwho.is | Free, no API key or sign-up |
 | Speech to text | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) v1.9.6, `base.en` | Accurate, fully local, CPU or GPU |
 | LLM (default) | DeepSeek `deepseek-r1:8b` via [Ollama](https://ollama.com) `/api/chat`, reasoning off | Local and free; same server and model naming as CppLocalLlmCodeAssist |
 | LLM (`--llm anthropic`) | Anthropic Messages API, `anthropic-opus-5-5`, effort `low` | Raw HTTPS + nlohmann::json (there is no official C++ SDK) |
@@ -55,7 +64,8 @@ sequenceDiagram
     W-->>S: "Hey Computer, how far..."
     Note over W: WakeWordMatcher finds the phrase
     S->>T: whole utterance
-    T-->>L: "how far is the moon?"
+    Note over T: SkillSet gets first refusal (weather, timers, open ...)
+    T-->>L: "how far is the moon?" (no skill matched)
     alt --llm deepseek (default)
         L->>L: POST Ollama /api/chat (deepseek-r1:8b)
     else --llm anthropic
@@ -74,6 +84,7 @@ stateDiagram-v2
     Idle --> Idle: utterance without wake phrase
     Idle --> Answering: "Hey Computer" + question
     Idle --> AwaitQuestion: bare "Hey Computer" (rising chime)
+    Idle --> Idle: timer fires (announced)
     AwaitQuestion --> Answering: next utterance
     AwaitQuestion --> Idle: command timeout (falling chime)
     Answering --> Idle: reply spoken
@@ -152,7 +163,17 @@ classDiagram
         +Transcribe(pcm, prompt)
     }
     class WakeWordMatcher {
+        +WakeWordMatcher(phrase)
         +Find(transcript) optional~Match~
+    }
+    class SkillSet {
+        +Handle(request) optional~string~
+        +Poll() announcements
+    }
+    class Skill {
+        <<interface>>
+        +Handle(request)
+        +Poll()
     }
     class ModelManager {
         +EnsureWhisper(name)
@@ -171,6 +192,14 @@ classDiagram
     Assistant --> Segmenter
     Assistant --> Transcriber : wake + stt
     Assistant --> WakeWordMatcher
+    Assistant --> SkillSet
+    SkillSet o-- Skill
+    Skill <|.. CustomActionSkill
+    Skill <|.. HelpSkill
+    Skill <|.. TimerSkill
+    Skill <|.. ClockSkill
+    Skill <|.. WeatherSkill
+    Skill <|.. OpenSkill
     ModelManager ..> Transcriber : model paths
     ModelManager ..> PiperSpeech : voice + binary
 ```
@@ -228,7 +257,7 @@ Or use the PowerShell scripts (Windows PowerShell 5.1 or pwsh 7, any OS):
 | Script | Does |
 |---|---|
 | `./b.ps1 [-Preset clang] [-Clean] [-NoTests]` | Configure and build app + tests; executables go to `.\bin` |
-| `./bt.ps1 [-Preset clang] [-SkipBuild] [-Filter 'WakeWord*']` | `b.ps1`, then every GoogleTest suite via CTest (or `hc_tests --gtest_filter`) |
+| `./bt.ps1 [-Preset clang] [-SkipBuild] [-Filter 'Weather*']` | `b.ps1`, then every GoogleTest suite via CTest (or `hc_tests --gtest_filter`) |
 | `./r.ps1 [-Preset clang] [-SkipBuild] [app args...]` | `b.ps1`, then run `hey-computer`; extra args go to the app, e.g. `./r.ps1 -v --text` |
 
 Other presets: `clang-cl` (Windows, LLVM's MSVC-style driver), `vs2022`
@@ -264,6 +293,11 @@ Useful options (`hey-computer --help` for all):
 
 | Option | Effect |
 |---|---|
+| `--wake-word "ok jarvis"` | Any one to three words; the last word(s) are matched fuzzily |
+| `--location "Sydney"` / `--location "-33.87,151.21"` | Weather home (default: from your IP address) |
+| `--units metric\|imperial` | Weather units (default: imperial in the US, metric elsewhere) |
+| `--actions FILE` | Custom actions file (default `~/actions.json`) |
+| `--no-skills` | Send everything to the LLM |
 | `--list-devices`, `--device N` | Pick a microphone |
 | `--stt-model small.en` | More accurate transcription (any ggml whisper model name) |
 | `--wake-model base.en` | Use the same model for both stages (loaded once) |
@@ -276,6 +310,84 @@ Useful options (`hey-computer --help` for all):
 | `--text` | Type questions instead of speaking (no mic or whisper needed) |
 | `--ollama-url http://host:11434` | Use Ollama on another machine |
 | `-v` | Debug logs: transcripts, noise floor, whisper output |
+
+## Skills: things it does itself
+
+Every request is offered to the skills first, in this order; the first one
+that recognises it answers, and only what none of them claims reaches the
+LLM. The model is also told it cannot act or see live data, so it says so
+instead of pretending ("Opening File Explorer now" while nothing happens).
+
+```mermaid
+flowchart TD
+    Q["request after the wake word"] --> R{"'new conversation'?"}
+    R -->|yes| Reset["clear history"]
+    R -->|no| C{"~/actions.json phrase?"}
+    C -->|yes| PS["powershell -Command (your command)<br/>spoken {text} in $env:HEY_TEXT"]
+    C -->|no| H{"help / timer / clock / weather?"}
+    H -->|timer| T["TimerSkill<br/>announces when due"]
+    H -->|clock| K["local time and date"]
+    H -->|weather| W["geocode place or IP location<br/>-> Open-Meteo forecast"]
+    H -->|no| O{"open / launch / go to /<br/>search for ...?"}
+    O -->|allowlisted| L["CreateProcessW, no shell<br/>explorer.exe, notepad.exe, https URL"]
+    O -->|unknown thing| Sorry["Sorry, I don't know how to open X"]
+    O -->|no| LLM["DeepSeek or Anthropic"]
+```
+
+| Skill | Try saying |
+|---|---|
+| Help | "what can you do" |
+| Timers and reminders | "set a timer for 10 minutes", "a 90 second timer", "remind me in 20 minutes to check the oven", "how much time is left", "cancel the timer" |
+| Clock | "what time is it", "what's the date", "what day is it" |
+| Weather | "what's the weather", "will it rain tomorrow", "weather in Paris on Friday", "how cold is it outside", "do I need an umbrella" |
+| Open | "open Explorer", "open my downloads folder", "start Notepad", "open calculator", "open task manager", "go to YouTube", "open example dot com" |
+| Web search | "search for C++ coroutines", "look up the Mariana Trench" |
+
+Built-in actions come from a fixed allowlist and are launched without a
+shell; the only spoken text that can reach a command line is a URL-encoded
+search query or a validated domain name.
+
+### Your own actions: `~/actions.json`
+
+Map any phrase to any PowerShell command (`%USERPROFILE%\actions.json` on
+Windows, `--actions FILE` to use another path). Your phrases are checked
+before the built-in skills, so you can override them. The file is re-read
+whenever it changes; a broken edit is logged and the last good version stays
+in use. Start from [`actions.example.json`](actions.example.json):
+
+```json
+{
+  "actions": [
+    {
+      "phrases": ["lock the computer", "lock the screen"],
+      "command": "rundll32.exe user32.dll,LockWorkStation",
+      "say": "Locking the computer."
+    },
+    {
+      "phrases": ["play {text} on youtube"],
+      "command": "Start-Process (\"https://www.youtube.com/results?search_query=\" + [uri]::EscapeDataString($env:HEY_TEXT))",
+      "say": "Searching YouTube for {text}."
+    },
+    {
+      "phrase": "show my ip address",
+      "command": "Get-NetIPAddress -AddressFamily IPv4 | Format-Table InterfaceAlias, IPAddress",
+      "console": true
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `phrase` / `phrases` | What you say after the wake word. Case, punctuation and lead-ins ("please", "can you") are ignored. One `{text}` captures the words in that spot. |
+| `command` | PowerShell, run as `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command <command>` (`pwsh` on Linux/macOS). |
+| `say` | Spoken after launching (default "Done."); `{text}` is substituted. |
+| `console` | `true` opens a PowerShell window that stays open, for commands whose output you want to read. Default: hidden. |
+
+These commands are arbitrary by design and run as you, so treat the file like
+a script. Captured speech is passed only as `$env:HEY_TEXT`, never pasted into
+the command, so a mis-heard phrase cannot inject code; quote it in your
+command as data.
 
 ## Model storage
 
@@ -353,25 +465,31 @@ the model's adaptive default, and assistant turns are stored verbatim
 ## Layout
 
 ```
+include/          all headers (hc_core's public include directory)
 src/
   main.cpp        wiring, signal handling
-  Assistant.*     Idle → AwaitQuestion → Answer state machine
-  Segmenter.*     energy VAD
-  WakeWord.*      fuzzy "Hey Computer" matcher, reset-command detection
-  Stt.*           whisper.cpp wrapper
-  ChatBackend.hpp interface both LLM clients implement
-  Ollama.*        DeepSeek via Ollama /api/chat (default)
-  Anthropic.*        Anthropic Messages API client (--llm anthropic)
-  Tts.*           Speech base (sentence pipelining), Piper and espeak-ng engines
-  Audio.*         miniaudio capture queue, playback, chimes
-  Models.*        downloads on top of CppLmmModelStore
+  Assistant.cpp   Idle → AwaitQuestion → Answer state machine, timer announcements
+  Skills.cpp      SkillSet, help, clock, timers and reminders, duration parsing
+  Weather.cpp     Open-Meteo forecast + geocoding, IP location
+  Actions.cpp     allowlisted open/launch/search router
+  CustomActions.cpp  ~/actions.json phrases -> PowerShell
+  Utterance.cpp   text normalisation shared by the skills
+  Segmenter.cpp   energy VAD
+  WakeWord.cpp    configurable fuzzy wake-phrase matcher, reset-command detection
+  Stt.cpp         whisper.cpp wrapper
+  Ollama.cpp      DeepSeek via Ollama /api/chat (default)
+  Anthropic.cpp      Anthropic Messages API client (--llm anthropic)
+  Tts.cpp         Speech base (sentence pipelining), Piper and espeak-ng engines
+  Audio.cpp       miniaudio capture queue, playback, chimes
+  Models.cpp      downloads on top of CppLmmModelStore
   Http*.cpp       WinHTTP / libcurl transports
-  Process.*       spawn without a shell (CreateProcessW / posix_spawnp)
-  Config.*        CLI parsing
-tests/            GoogleTest suites, one file per component (87 tests, all offline):
-                  WakeWord, Segmenter, Ollama and Anthropic (request/response/rollback), Tts
-                  (sentence pipeline with a fake engine), Audio (WAV decode,
-                  chimes), Models (ModelStore paths), Http, Process, Config, Stt
+  Process.cpp     spawn without a shell (CreateProcessW / posix_spawnp)
+  Config.cpp      CLI parsing
+tests/            GoogleTest suites, one file per component (137 tests, all offline):
+                  WakeWord, Skills (clock, timers, durations), Weather (fake network),
+                  Actions, CustomActions, Segmenter, Ollama and Anthropic, Tts, Audio,
+                  Models, Http, Process, Config, Stt
+actions.example.json  sample ~/actions.json
 b.ps1 bt.ps1 r.ps1  build / build+test / build+run
 ```
 
@@ -380,7 +498,7 @@ b.ps1 bt.ps1 r.ps1  build / build+test / build+run
 - Wake spotting runs whisper on every utterance's first 2.5 s, which costs
   roughly 50–150 ms of CPU per utterance with `tiny.en`. It only runs when the
   VAD hears something, but a TV in the room will keep it busy.
-- The microphone is ignored while Anthropic is thinking or speaking, so the
+- The microphone is ignored while the assistant is thinking or speaking, so the
   assistant doesn't hear itself; you can't interrupt a reply by voice yet.
 - Piper's 2023.11.14-2 macOS binaries are known to be flaky; use
   `--tts espeak` or `--piper-exe` with your own build if it fails there.

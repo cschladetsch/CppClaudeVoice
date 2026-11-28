@@ -80,3 +80,27 @@ TEST(Config, LlmSelection) {
     EXPECT_FALSE(Parse({"--llm", "gpt"}));
     EXPECT_FALSE(Parse({"--ollama-ctx", "0"}));
 }
+
+TEST(Config, WakeWordAndSkills) {
+    auto c = Parse({});
+    ASSERT_TRUE(c);
+    EXPECT_EQ(c->wakeWord, "hey computer");
+    EXPECT_TRUE(c->skills);
+    EXPECT_EQ(c->units, hc::Units::Auto);
+    c = Parse({"--wake-word", "ok jarvis", "--location", "Sydney", "--units", "imperial", "--actions", "a.json",
+               "--no-skills"});
+    ASSERT_TRUE(c) << c.error();
+    EXPECT_EQ(c->wakeWord, "ok jarvis");
+    EXPECT_EQ(c->location, "Sydney");
+    EXPECT_EQ(c->units, hc::Units::Imperial);
+    EXPECT_EQ(c->actionsFile, std::filesystem::path{"a.json"});
+    EXPECT_FALSE(c->skills);
+    EXPECT_FALSE(Parse({"--wake-word", "hey r2d2"}));
+    EXPECT_FALSE(Parse({"--units", "kelvin"}));
+}
+
+TEST(Config, SystemPromptForbidsPretendActions) {
+    const std::string_view p = hc::kDefaultSystemPrompt;
+    EXPECT_NE(p.find("never pretend"), std::string_view::npos);
+    EXPECT_EQ(p.find("Hey Computer"), std::string_view::npos);
+}

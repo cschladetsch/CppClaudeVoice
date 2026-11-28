@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <format>
 #include <ranges>
+#include <utility>
 #include <vector>
 
 namespace hc {
@@ -31,23 +33,95 @@ std::size_t EditDistance(std::string_view a, std::string_view b) {
     return row[b.size()];
 }
 
-bool WakeWordMatcher::IsGreeting(std::string_view w) {
-    // No bare "a": "a cloud" is ordinary speech.
-    static constexpr std::array<std::string_view, 10> kGreetings{"hey", "hi",   "hay", "heya",  "hei",
-                                                                 "ok",  "okay", "yo",  "hello", "hej"};
-    return std::ranges::contains(kGreetings, w);
+namespace {
+
+constexpr std::array<std::string_view, 10> kGreetings{"hey", "hi",   "hay", "heya",  "hei",
+                                                      "ok",  "okay", "yo",  "hello", "hej"};
+
+/// Known whisper mishearings, beyond what edit distance catches. Multi-word
+/// ones are stored run together ("come pewter" -> "comepewter").
+struct KnownName {
+    std::string_view name;
+    std::initializer_list<std::string_view> aliases;
+};
+const std::array<KnownName, 2> kKnownNames{{
+    {"computer", {"computers", "compuer", "komputer", "compooter", "computa", "computah", "computor", "commuter",
+                  "comepewter", "compewter", "comeputer", "computeher", "calmputer"}},
+    {"anthropic", {"claud", "clod", "cloud", "clawed", "clawd", "klaud", "klod", "anthropics", "clowd", "clode", "claudy"}},
+}};
+
+std::vector<std::string> SplitWords(std::string_view text) {
+    std::vector<std::string> out;
+    std::string cur;
+    for (char c : text) {
+        if (std::isspace(static_cast<unsigned char>(c)) || c == ',') {
+            if (!cur.empty()) out.push_back(std::exchange(cur, {}));
+        } else {
+            cur.push_back(c);
+        }
+    }
+    if (!cur.empty()) out.push_back(cur);
+    return out;
 }
 
-bool WakeWordMatcher::SoundsLikeAnthropic(std::string_view w) {
-    static constexpr std::array<std::string_view, 12> kAliases{"anthropic", "claud", "clod",  "cloud",  "clawed", "clawd",
-                                                               "klaud",  "klod",  "anthropics", "clowd", "clode", "claudy"};
-    if (std::ranges::contains(kAliases, w)) return true;
-    return w.size() >= 4 && w.starts_with("cl") && EditDistance(w, "anthropic") <= 1;
+std::string TitleCase(std::string_view word) {
+    std::string out{word};
+    if (!out.empty()) out[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[0])));
+    return out;
+}
+
+bool SameSound(char a, char b) {
+    if (a == b) return true;
+    return (a == 'c' && b == 'k') || (a == 'k' && b == 'c');
+}
+
+}  // namespace
+
+std::string ValidateWakeWord(std::string_view phrase) {
+    const auto words = SplitWords(phrase);
+    if (words.empty() || words.size() > 3) return "the wake word must be one to three words";
+    for (const auto& w : words) {
+        if (NormalizeWord(w).size() != w.size()) return std::format("'{}' must contain only letters", w);
+    }
+    std::string name;
+    for (std::size_t i = words.size() == 1 ? 0 : 1; i < words.size(); ++i) name += NormalizeWord(words[i]);
+    if (name.size() < 4) return "the name part of the wake word needs at least four letters";
+    return {};
+}
+
+WakeWordMatcher::WakeWordMatcher(std::string_view phrase) {
+    auto words = SplitWords(phrase);
+    if (words.empty()) words = SplitWords(kDefaultWakeWord);
+    std::size_t first = 0;
+    if (words.size() > 1) {
+        greeting_ = NormalizeWord(words[0]);
+        first = 1;
+    }
+    for (std::size_t i = first; i < words.size(); ++i) {
+        name_ += NormalizeWord(words[i]);
+        displayName_ += (displayName_.empty() ? "" : " ") + TitleCase(NormalizeWord(words[i]));
+    }
+    display_ = greeting_.empty() ? displayName_ : TitleCase(greeting_) + " " + displayName_;
+    for (const auto& known : kKnownNames) {
+        if (known.name == name_) aliases_.assign(known.aliases.begin(), known.aliases.end());
+    }
+}
+
+bool WakeWordMatcher::IsGreeting(std::string_view w) const {
+    // No bare "a": "a computer" is ordinary speech.
+    if (std::ranges::contains(kGreetings, w)) return true;
+    return !greeting_.empty() && w.size() >= 2 && EditDistance(w, greeting_) <= (greeting_.size() > 4 ? 1u : 0u);
+}
+
+bool WakeWordMatcher::SoundsLikeName(std::string_view w) const {
+    if (w == name_ || std::ranges::contains(aliases_, w)) return true;
+    // Long names tolerate two slips ("computeher"), short ones one ("clause").
+    const std::size_t tolerance = name_.size() >= 7 ? 2 : 1;
+    return w.size() >= 4 && SameSound(w.front(), name_.front()) && EditDistance(w, name_) <= tolerance;
 }
 
 std::optional<WakeWordMatcher::Match> WakeWordMatcher::Find(std::string_view transcript) const {
-    // Split on whitespace, but treat commas and periods as separators too so
-    // "Hey,Anthropic" still yields two words.
+    // Words as views into the transcript; commas separate too ("Hey,Computer").
     std::vector<std::string_view> words;
     std::size_t start = std::string_view::npos;
     auto isSep = [](char c) { return std::isspace(static_cast<unsigned char>(c)) || c == ','; };
@@ -60,22 +134,48 @@ std::optional<WakeWordMatcher::Match> WakeWordMatcher::Find(std::string_view tra
         }
     }
 
-    for (std::size_t i = 0; i < words.size(); ++i) {
-        const std::string w = NormalizeWord(words[i]);
-        bool hit = false;
-        if (i > 0 && SoundsLikeAnthropic(w) && IsGreeting(NormalizeWord(words[i - 1]))) hit = true;
-        // Run-together forms: "heyanthropic", "hiclaud".
-        for (std::string_view g : {"hey", "hi", "hay"}) {
-            if (w.size() > g.size() && w.starts_with(g) && SoundsLikeAnthropic(std::string_view{w}.substr(g.size()))) hit = true;
-        }
-        if (!hit) continue;
-
-        // Remainder: everything in the original text after this word.
-        const auto end = static_cast<std::size_t>(words[i].data() + words[i].size() - transcript.data());
+    auto remainderAfter = [&](std::size_t last) {
+        const auto end = static_cast<std::size_t>(words[last].data() + words[last].size() - transcript.data());
         std::string_view rest = transcript.substr(end);
         const auto first = rest.find_first_not_of(" \t\r\n,.!?;:-");
         rest = first == std::string_view::npos ? std::string_view{} : rest.substr(first);
         return Match{.remainder = std::string{rest}};
+    };
+
+    for (std::size_t i = 0; i < words.size(); ++i) {
+        const std::string w = NormalizeWord(words[i]);
+        if (w.empty()) continue;
+        const bool needGreeting = !greeting_.empty();
+        const bool greeted = !needGreeting || (i > 0 && IsGreeting(NormalizeWord(words[i - 1])));
+
+        if (greeted) {
+            // The name may be split by the recogniser: "compute her", "come pewter".
+            std::string joined;
+            std::optional<std::size_t> best;
+            std::size_t bestScore = 0;
+            for (std::size_t k = i; k < std::min(words.size(), i + 3); ++k) {
+                joined += NormalizeWord(words[k]);
+                if (joined.size() > name_.size() + 3) break;
+                if (!SoundsLikeName(joined)) continue;
+                // Exact or known mishearing beats a fuzzy one; ties keep the shorter.
+                const bool known = joined == name_ || std::ranges::contains(aliases_, joined);
+                const std::size_t score = known ? 0 : EditDistance(joined, name_);
+                if (!best || score < bestScore) {
+                    best = k;
+                    bestScore = score;
+                }
+            }
+            if (best) return remainderAfter(*best);
+        }
+        // Run-together forms: "heycomputer", "okcomputer".
+        if (needGreeting) {
+            for (std::string_view g : {std::string_view{greeting_}, std::string_view{"hey"}, std::string_view{"hi"},
+                                       std::string_view{"hay"}, std::string_view{"ok"}, std::string_view{"okay"}}) {
+                if (w.size() > g.size() + 3 && w.starts_with(g) && SoundsLikeName(std::string_view{w}.substr(g.size()))) {
+                    return remainderAfter(i);
+                }
+            }
+        }
     }
     return std::nullopt;
 }

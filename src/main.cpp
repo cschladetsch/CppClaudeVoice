@@ -4,6 +4,7 @@
 #include "Config.hpp"
 #include "Models.hpp"
 #include "Ollama.hpp"
+#include "Skills.hpp"
 #include "Stt.hpp"
 #include "Tts.hpp"
 
@@ -126,14 +127,15 @@ int main(int argc, char** argv) {
     auto llm = MakeBackend(config);
     if (!llm) return Fail(llm.error());
 
+    hc::SkillSet skills = config.skills ? hc::MakeDefaultSkills(config) : hc::SkillSet{};
     hc::Speech& voice = **speech;
     if (config.textMode) {
-        hc::Assistant{config, **llm, voice, std::nullopt}.RunText(g_stop);
+        hc::Assistant{config, **llm, skills, voice, std::nullopt}.RunText(g_stop);
     } else {
         auto mic = hc::Microphone::Open(config.captureDevice);
         if (!mic) return Fail(mic.error());
         hc::Transcriber& wakeModel = wake ? *wake : *stt;
-        hc::Assistant{config, **llm, voice, hc::Assistant::Ears{**mic, wakeModel, *stt}}.Run(g_stop);
+        hc::Assistant{config, **llm, skills, voice, hc::Assistant::Ears{**mic, wakeModel, *stt}}.Run(g_stop);
     }
     std::cout << "\nBye.\n";
     return 0;

@@ -5,6 +5,7 @@
 #include <format>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 
 namespace hc {
 namespace {
@@ -12,7 +13,6 @@ namespace {
 // Only the first couple of seconds need checking for the wake phrase; this
 // keeps the always-on path cheap when people talk nearby.
 constexpr std::size_t kWakeWindow = kCaptureRate * 5 / 2;
-constexpr std::string_view kWakePrompt = "Hey Computer.";
 
 SegmenterConfig MakeSegmenterConfig(const Config& c) {
     SegmenterConfig s;
@@ -25,14 +25,28 @@ SegmenterConfig MakeSegmenterConfig(const Config& c) {
 
 }  // namespace
 
-Assistant::Assistant(const Config& config, ChatBackend& llm, Speech& speech, std::optional<Ears> ears)
-    : config_(config), llm_(llm), speech_(speech), ears_(ears), segmenter_(MakeSegmenterConfig(config)) {}
+Assistant::Assistant(const Config& config, ChatBackend& llm, SkillSet& skills, Speech& speech,
+                     std::optional<Ears> ears)
+    : config_(config),
+      llm_(llm),
+      skills_(skills),
+      speech_(speech),
+      ears_(ears),
+      segmenter_(MakeSegmenterConfig(config)),
+      matcher_(config.wakeWord),
+      wakePrompt_(matcher_.Display() + ".") {}
 
 void Assistant::Run(const std::atomic<bool>& stop) {
     if (!ears_) throw std::logic_error("Assistant::Run needs a microphone and transcribers");
-    std::cout << "Listening. Say \"Hey Computer\" followed by your question (Ctrl+C to quit).\n" << std::flush;
+    std::cout << std::format("Listening. Say \"{}\" followed by a question or command (Ctrl+C to quit).\n",
+                             matcher_.Display())
+              << std::flush;
     auto lastLevelLog = Clock::now();
     while (!stop.load()) {
+        if (Announce()) {
+            ears_->mic.Flush();  // don't transcribe our own announcement
+            segmenter_.Reset();
+        }
         const auto pcm = ears_->mic.Read(std::chrono::milliseconds{100});
         for (auto& utterance : segmenter_.Push(pcm)) {
             OnUtterance(utterance);
@@ -52,6 +66,13 @@ void Assistant::Run(const std::atomic<bool>& stop) {
 
 void Assistant::RunText(const std::atomic<bool>& stop) {
     std::cout << "Text mode. Type a question and press Enter (empty line or Ctrl+D to quit).\n";
+    // Timers must go off while we sit in getline.
+    std::jthread announcer([this, &stop](std::stop_token st) {
+        while (!st.stop_requested() && !stop.load()) {
+            Announce();
+            std::this_thread::sleep_for(std::chrono::milliseconds{250});
+        }
+    });
     std::string line;
     while (!stop.load() && (std::cout << "> " << std::flush, std::getline(std::cin, line)) && !line.empty()) {
         Answer(line);
@@ -80,9 +101,9 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
         return;
     }
 
-    // Idle: is this "Hey Computer ..."?
+    // Idle: is this the wake phrase?
     const auto head = pcm.first(std::min(pcm.size(), kWakeWindow));
-    auto heard = ears_->wake.Transcribe(head, kWakePrompt);
+    auto heard = ears_->wake.Transcribe(head, wakePrompt_);
     if (!heard) {
         spdlog::error("{}", heard.error());
         return;
@@ -95,7 +116,7 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
     const bool sameModel = &ears_->wake == &ears_->stt;
     if (pcm.size() > head.size() || (!sameModel && !question.empty())) {
         // The question continues past the wake window, or deserves the better model.
-        auto full = ears_->stt.Transcribe(pcm, kWakePrompt);
+        auto full = ears_->stt.Transcribe(pcm, wakePrompt_);
         if (full) {
             spdlog::debug("full transcript: '{}'", *full);
             const auto m = matcher_.Find(*full);
@@ -124,6 +145,14 @@ void Assistant::Answer(const std::string& question) {
         Resume(false);
         return;
     }
+    if (config_.skills) {
+        if (auto said = skills_.Handle(question)) {
+            std::cout << matcher_.Name() << ": " << *said << '\n' << std::flush;
+            Say(*said);
+            Resume(config_.followUp);
+            return;
+        }
+    }
     if (lastExchange_ != Clock::time_point{} && Clock::now() - lastExchange_ > config_.conversationTimeout) {
         spdlog::info("conversation idle for over {} minutes, starting fresh", config_.conversationTimeout.count());
         llm_.Reset();
@@ -143,7 +172,19 @@ void Assistant::Answer(const std::string& question) {
 }
 
 void Assistant::Say(std::string_view text) {
+    std::scoped_lock lock{speakMutex_};
     if (auto ok = speech_.Say(text); !ok) spdlog::error("speech: {}", ok.error());
+}
+
+bool Assistant::Announce() {
+    if (!config_.skills) return false;
+    const auto lines = skills_.Poll();
+    for (const auto& line : lines) {
+        std::cout << '\n' << matcher_.Name() << ": " << line << '\n' << std::flush;
+        if (ears_) Cue({880.0f, 660.0f, 880.0f});
+        Say(line);
+    }
+    return !lines.empty();
 }
 
 void Assistant::Cue(std::initializer_list<float> hz) {

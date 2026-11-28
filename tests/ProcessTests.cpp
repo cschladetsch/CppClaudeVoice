@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <chrono>
 #include <fstream>
 
 TEST(QuoteWindowsArg, FollowsCommandLineToArgvRules) {
@@ -17,6 +18,19 @@ TEST(QuoteWindowsArg, FollowsCommandLineToArgvRules) {
 }
 
 TEST(RunProcess, EmptyArgvIsAnError) { EXPECT_FALSE(hc::RunProcess({})); }
+
+TEST(RunProcess, NoWaitReturnsAtOnce) {
+#if defined(_WIN32)
+    const std::array<std::string, 4> argv{"powershell.exe", "-NoProfile", "-Command", "Start-Sleep 3"};
+#else
+    const std::array<std::string, 2> argv{"sleep", "3"};
+#endif
+    const auto start = std::chrono::steady_clock::now();
+    auto rc = hc::RunProcess(argv, {.stdinFile = std::nullopt, .quiet = true, .wait = false});
+    ASSERT_TRUE(rc) << rc.error();
+    EXPECT_EQ(*rc, 0);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds{2});
+}
 
 TEST(RunProcess, MissingProgramIsReported) {
     const std::array<std::string, 1> argv{"hc-no-such-program-xyz"};

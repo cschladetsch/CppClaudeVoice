@@ -82,7 +82,7 @@ std::expected<HttpResponse, std::string> HttpPost(std::string_view url,
 }
 
 std::expected<int, std::string> HttpGet(std::string_view url, const BodySink& sink,
-                                        const ProgressFn& progress) {
+                                        const ProgressFn& progress, std::chrono::seconds timeout) {
     Easy curl = MakeEasy();
     if (!curl) return std::unexpected("curl_easy_init failed");
 
@@ -100,6 +100,10 @@ std::expected<int, std::string> HttpGet(std::string_view url, const BodySink& si
     curl_easy_setopt(curl.get(), CURLOPT_ERRORBUFFER, errbuf);
     curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "hey-computer/0.1");
+    if (timeout.count() > 0) {
+        curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT, static_cast<long>(timeout.count()));
+        curl_easy_setopt(curl.get(), CURLOPT_CONNECTTIMEOUT, static_cast<long>(timeout.count()));
+    }
 
     if (CURLcode rc = curl_easy_perform(curl.get()); rc != CURLE_OK) {
         return std::unexpected(CurlError(rc, errbuf));

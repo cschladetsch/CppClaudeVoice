@@ -151,8 +151,9 @@ std::expected<HttpResponse, std::string> HttpPost(std::string_view url,
 }
 
 std::expected<int, std::string> HttpGet(std::string_view url, const BodySink& sink,
-                                        const ProgressFn& progress) {
-    auto r = Open(url, L"GET", std::chrono::seconds{60});
+                                        const ProgressFn& progress, std::chrono::seconds timeout) {
+    // WinHTTP timeouts are per operation, so 60 s is safe for big downloads too.
+    auto r = Open(url, L"GET", timeout.count() > 0 ? timeout : std::chrono::seconds{60});
     if (!r) return std::unexpected(r.error());
 
     auto status = SendAndReceive(r->request.get(), {}, {});

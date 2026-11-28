@@ -12,14 +12,18 @@ namespace hc {
 
 enum class TtsEngine { Piper, Espeak, None };
 enum class LlmBackend { DeepSeek, Anthropic };
+enum class Units { Auto, Metric, Imperial };
 
 inline constexpr std::string_view kDefaultSystemPrompt =
-    "You are a helpful voice assistant; the user wakes you by saying \"Hey Computer\". Your reply is "
-    "read aloud by a text-to-speech engine, so answer in plain conversational "
-    "sentences: no markdown, bullet points, headings, tables, code blocks, emoji or "
-    "URLs. Keep answers brief, usually one to three sentences, unless the user asks "
-    "for more detail. The user's words come from speech recognition and may contain "
-    "transcription errors; infer the most likely meaning.";
+    "You are a helpful voice assistant. Your reply is read aloud by a text-to-speech engine, so answer in plain "
+    "conversational sentences: no markdown, bullet points, headings, tables, code blocks, emoji or URLs. Keep "
+    "answers brief, usually one to three sentences, unless the user asks for more detail. The user's words come "
+    "from speech recognition and may contain transcription errors; infer the most likely meaning. "
+    "You cannot act on the computer and have no live data: you cannot open programs, files or websites, set "
+    "timers, or look up the current time, date, weather or news. The app handles those requests itself before "
+    "they reach you. If one reaches you anyway, never pretend to have done it or invent live information; say "
+    "briefly that you can't do that, and suggest a phrasing the app understands, such as \"open Notepad\", "
+    "\"what's the weather\", \"set a timer for five minutes\" or \"search for ...\".";
 
 struct Config {
     LlmBackend llm = LlmBackend::DeepSeek;
@@ -38,6 +42,13 @@ struct Config {
     std::string effort = "low";
     int maxTokens = 16000;
     bool serverFallbacks = true;
+
+    // Wake word and skills
+    std::string wakeWord = "hey computer";
+    std::string location;            // weather: place name or "lat,lon"; "" = detect from IP
+    Units units = Units::Auto;
+    std::optional<std::filesystem::path> actionsFile;  // default ~/actions.json
+    bool skills = true;
 
     // Speech recognition
     std::string wakeModel = "tiny.en";

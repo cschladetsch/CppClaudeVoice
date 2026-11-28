@@ -1,5 +1,7 @@
 #include "Config.hpp"
 
+#include "WakeWord.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <cstdlib>
@@ -10,7 +12,7 @@
 namespace hc {
 
 std::string Usage() {
-    return R"(hey-computer - say "Hey Computer", then ask a question.
+    return R"(hey-computer - say "Hey Computer", then ask a question or give a command.
 
 Usage: hey-computer [options]
 
@@ -31,13 +33,20 @@ Anthropic (--llm anthropic; needs ANTHROPIC_API_KEY)
   --max-tokens N          Response token cap (default 16000)
   --no-fallbacks          Do not request server-side refusal fallbacks
 
+Wake word and skills
+  --wake-word PHRASE      One to three words (default "hey computer")
+  --location PLACE        Weather location: a city or "lat,lon" (default: detect from IP)
+  --units UNITS           auto|metric|imperial (default auto: imperial in the US)
+  --actions FILE          Custom voice actions (default ~/actions.json)
+  --no-skills             Send everything to the LLM (no weather, timers, opening apps...)
+
 Speech recognition (whisper.cpp)
   --wake-model NAME       Whisper model for wake-word spotting (default tiny.en)
   --stt-model NAME        Whisper model for the question (default base.en)
   --threads N             Inference threads (default: auto)
   --vad-threshold X       Fixed RMS speech threshold, e.g. 0.02 (default: adaptive)
   --silence-ms N          Silence that ends an utterance (default 800)
-  --command-timeout S     Seconds to wait for a question after a bare "Hey Computer" (default 8)
+  --command-timeout S     Seconds to wait for a question after a bare wake word (default 8)
   --follow-up             After a reply, accept one more question without the wake word
   --device N              Capture device index (see --list-devices)
   --list-devices          List capture devices and exit
@@ -128,6 +137,21 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--system", text(cfg.systemPrompt)},
         {"--conversation-timeout", count(cfg.conversationTimeout, "--conversation-timeout")},
         {"--wake-model", text(cfg.wakeModel)},
+        {"--wake-word", text(cfg.wakeWord)},
+        {"--location", text(cfg.location)},
+        {"--units",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             if (v == "auto") cfg.units = Units::Auto;
+             else if (v == "metric") cfg.units = Units::Metric;
+             else if (v == "imperial") cfg.units = Units::Imperial;
+             else return std::unexpected(std::format("--units: unknown units '{}' (auto, metric or imperial)", v));
+             return {};
+         }},
+        {"--actions",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             cfg.actionsFile = std::filesystem::path{std::string{v}};
+             return {};
+         }},
         {"--stt-model", text(cfg.sttModel)},
         {"--threads", number(cfg.threads, "--threads")},
         {"--vad-threshold", number(cfg.vadThreshold, "--vad-threshold")},
@@ -155,8 +179,10 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
              return {};
          }},
     };
+    bool noSkills = false;
     const std::map<std::string_view, bool*> flags{
         {"--no-fallbacks", nullptr},  // handled below (inverted)
+        {"--no-skills", &noSkills},
         {"--follow-up", &cfg.followUp},
         {"--think", &cfg.think},
         {"--list-devices", &cfg.listDevices},
@@ -191,6 +217,8 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         if (auto r = s->second(value); !r) return std::unexpected(r.error());
     }
 
+    cfg.skills = !noSkills;
+    if (auto why = ValidateWakeWord(cfg.wakeWord); !why.empty()) return std::unexpected("--wake-word: " + why);
     if (cfg.maxTokens <= 0) return std::unexpected("--max-tokens must be positive");
     if (cfg.threads < 0) return std::unexpected("--threads must be >= 0");
     if (cfg.ollamaContext <= 0) return std::unexpected("--ollama-ctx must be positive");

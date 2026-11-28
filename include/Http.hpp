@@ -33,9 +33,16 @@ std::expected<HttpResponse, std::string> HttpPost(std::string_view url,
                                                   std::string_view body,
                                                   std::chrono::seconds timeout);
 
-/// Streams a GET (following redirects) into sink. Returns the final HTTP status.
+/// Streams a GET (following redirects) into sink. Returns the final HTTP
+/// status. A zero timeout means no overall limit (large model downloads).
 std::expected<int, std::string> HttpGet(std::string_view url, const BodySink& sink,
-                                        const ProgressFn& progress);
+                                        const ProgressFn& progress,
+                                        std::chrono::seconds timeout = std::chrono::seconds{0});
+
+/// Small GET for APIs: the whole body as text. Statuses other than 200 and
+/// bodies over maxBytes are errors.
+std::expected<std::string, std::string> HttpGetText(std::string_view url, std::chrono::seconds timeout,
+                                                    std::size_t maxBytes = std::size_t{1} << 20);
 
 /// Downloads url to dest atomically (via dest + ".part"), creating parent dirs.
 std::expected<void, std::string> HttpDownload(std::string_view url,

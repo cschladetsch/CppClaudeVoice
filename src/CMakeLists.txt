@@ -1,27 +1,37 @@
+# Public headers live in <repo>/include; listing them keeps them visible in IDEs.
+set(HC_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/include)
+file(GLOB HC_HEADERS CONFIGURE_DEPENDS ${HC_INCLUDE_DIR}/*.hpp)
+
 add_library(hc_core STATIC
+    Actions.cpp
     Audio.cpp
     Anthropic.cpp
     Config.cpp
+    CustomActions.cpp
     Http.cpp
     Models.cpp
     Ollama.cpp
     Process.cpp
     Segmenter.cpp
+    Skills.cpp
     Stt.cpp
     Tts.cpp
+    Utterance.cpp
     WakeWord.cpp
+    Weather.cpp
     Assistant.cpp
+    ${HC_HEADERS}
 )
 if(WIN32)
     target_sources(hc_core PRIVATE HttpWinHttp.cpp)
-    target_link_libraries(hc_core PUBLIC winhttp)
+    target_link_libraries(hc_core PUBLIC winhttp shell32 ole32)
     target_compile_definitions(hc_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
 else()
     target_sources(hc_core PRIVATE HttpCurl.cpp)
     target_link_libraries(hc_core PUBLIC CURL::libcurl)
 endif()
 
-target_include_directories(hc_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(hc_core PUBLIC ${HC_INCLUDE_DIR})
 target_link_libraries(hc_core PUBLIC
     ModelStore::ModelStore
     nlohmann_json::nlohmann_json

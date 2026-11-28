@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <spawn.h>
 #include <sys/wait.h>
+#include <thread>
 #include <vector>
 extern char** environ;
 #endif
@@ -86,16 +87,22 @@ std::expected<int, std::string> RunProcess(std::span<const std::string> argv, co
 
     STARTUPINFOW si{};
     si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = in ? in.get() : GetStdHandle(STD_INPUT_HANDLE);
-    si.hStdOutput = nul ? nul.get() : GetStdHandle(STD_OUTPUT_HANDLE);
-    si.hStdError = nul ? nul.get() : GetStdHandle(STD_ERROR_HANDLE);
+    const bool redirect = !options.newConsole;
+    if (redirect) {
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = in ? in.get() : GetStdHandle(STD_INPUT_HANDLE);
+        si.hStdOutput = nul ? nul.get() : GetStdHandle(STD_OUTPUT_HANDLE);
+        si.hStdError = nul ? nul.get() : GetStdHandle(STD_ERROR_HANDLE);
+    }
+    const DWORD flags = options.newConsole ? CREATE_NEW_CONSOLE : CREATE_NO_WINDOW;
 
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(nullptr, wcmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+    if (!CreateProcessW(nullptr, wcmd.data(), nullptr, nullptr, redirect ? TRUE : FALSE, flags, nullptr, nullptr, &si,
+                        &pi)) {
         return std::unexpected(std::format("cannot start '{}' (error {})", argv[0], GetLastError()));
     }
     UniqueHandle process{pi.hProcess}, thread{pi.hThread};
+    if (!options.wait) return 0;
     WaitForSingleObject(pi.hProcess, INFINITE);
     DWORD code = 0;
     GetExitCodeProcess(pi.hProcess, &code);
@@ -125,6 +132,16 @@ std::expected<int, std::string> RunProcess(std::span<const std::string> argv, co
     const int rc = posix_spawnp(&pid, cargv[0], &actions, nullptr, cargv.data(), environ);
     posix_spawn_file_actions_destroy(&actions);
     if (rc != 0) return std::unexpected(std::format("cannot start '{}': {}", argv[0], std::strerror(rc)));
+
+    if (!options.wait) {
+        // Reap it whenever it exits so it never lingers as a zombie.
+        std::thread([pid] {
+            int ignored = 0;
+            while (waitpid(pid, &ignored, 0) < 0 && errno == EINTR) {
+            }
+        }).detach();
+        return 0;
+    }
 
     int status = 0;
     while (waitpid(pid, &status, 0) < 0) {
