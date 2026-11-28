@@ -33,6 +33,178 @@ flowchart LR
 | Model storage | [CppLmmModelStore](https://github.com/cschladetsch/CppLocalLlmCodeAssist/tree/main/external/CppLmmModelStore) from CppLocalLlmCodeAssist | One shared store for all your local-model tools |
 | HTTPS | WinHTTP on Windows, libcurl elsewhere | No OpenSSL build on Windows; uses the OS cert store and proxy |
 
+## Architecture
+
+### One question, end to end
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as You
+    participant M as Microphone
+    participant S as Segmenter
+    participant W as Wake whisper (tiny.en)
+    participant T as STT whisper (base.en)
+    participant L as ChatBackend
+    participant P as Speech (Piper)
+
+    U->>M: "Hey Computer, how far is the moon?"
+    M->>S: 16 kHz PCM, every 100 ms
+    S-->>S: speech onset, pre-roll, hangover
+    S->>W: utterance (first 2.5 s)
+    W-->>S: "Hey Computer, how far..."
+    Note over W: WakeWordMatcher finds the phrase
+    S->>T: whole utterance
+    T-->>L: "how far is the moon?"
+    alt --llm deepseek (default)
+        L->>L: POST Ollama /api/chat (deepseek-r1:8b)
+    else --llm anthropic
+        L->>L: POST Anthropic /v1/messages (anthropic-opus-5-5)
+    end
+    L-->>P: reply text
+    P->>U: spoken reply, sentence by sentence
+    Note over M,S: mic audio captured while thinking or speaking is discarded
+```
+
+### Listener states
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Idle: utterance without wake phrase
+    Idle --> Answering: "Hey Computer" + question
+    Idle --> AwaitQuestion: bare "Hey Computer" (rising chime)
+    AwaitQuestion --> Answering: next utterance
+    AwaitQuestion --> Idle: command timeout (falling chime)
+    Answering --> Idle: reply spoken
+    Answering --> AwaitQuestion: reply spoken and --follow-up
+    Answering --> Idle: "new conversation" clears history
+```
+
+### Speech pipeline
+
+Rendering and playback overlap, so you hear the first sentence while the
+rest is still being synthesised.
+
+```mermaid
+sequenceDiagram
+    participant A as Assistant
+    participant R as Render thread
+    participant E as Piper / espeak-ng
+    participant Q as Ready queue
+    participant D as Speaker (miniaudio)
+
+    A->>R: Say(reply) split into sentences
+    loop each sentence
+        R->>E: sentence -> sN.wav
+        E-->>R: wav written
+        R->>Q: push sN.wav
+    end
+    loop until queue drained
+        Q-->>A: pop next wav
+        A->>D: play (blocking)
+    end
+```
+
+### Core types
+
+```mermaid
+classDiagram
+    class Assistant {
+        +Run(stop)
+        +RunText(stop)
+        -OnUtterance(pcm)
+        -Answer(question)
+    }
+    class ChatBackend {
+        <<interface>>
+        +Ask(text) expected~ChatReply~
+        +Reset()
+        +Turns() size_t
+        +Name() string
+    }
+    class OllamaClient {
+        +ListModels()
+        +StripThinking(text)$
+    }
+    class AnthropicClient {
+        +SupportsServerFallbacks(model)$
+    }
+    class Speech {
+        <<abstract>>
+        +Say(text)
+        #Render(sentence, wav)*
+    }
+    class PiperSpeech
+    class EspeakSpeech
+    class SilentSpeech
+    class Microphone {
+        +Open(device)$
+        +Read(timeout)
+        +Flush()
+    }
+    class Segmenter {
+        +Push(pcm) utterances
+        +Reset()
+    }
+    class Transcriber {
+        +Load(model, threads)$
+        +Transcribe(pcm, prompt)
+    }
+    class WakeWordMatcher {
+        +Find(transcript) optional~Match~
+    }
+    class ModelManager {
+        +EnsureWhisper(name)
+        +EnsurePiperVoice(voice)
+        +EnsurePiperExecutable()
+    }
+
+    ChatBackend <|.. OllamaClient
+    ChatBackend <|.. AnthropicClient
+    Speech <|-- PiperSpeech
+    Speech <|-- EspeakSpeech
+    Speech <|-- SilentSpeech
+    Assistant --> ChatBackend
+    Assistant --> Speech
+    Assistant --> Microphone
+    Assistant --> Segmenter
+    Assistant --> Transcriber : wake + stt
+    Assistant --> WakeWordMatcher
+    ModelManager ..> Transcriber : model paths
+    ModelManager ..> PiperSpeech : voice + binary
+```
+
+### Build targets and dependencies
+
+```mermaid
+flowchart TB
+    exe["hey-computer<br/>(bin/)"] --> core
+    tests["hc_tests<br/>(bin/)"] --> core
+    tests --> gtest["GTest::gtest_main"]
+    core["hc_core<br/>static library"] --> ms["ModelStore::ModelStore"]
+    core --> whisper["whisper + ggml"]
+    core --> ma["hc_miniaudio"]
+    core --> json["nlohmann_json"]
+    core --> spd["spdlog"]
+    core --> net{"WIN32?"}
+    net -->|yes| winhttp["winhttp.lib"]
+    net -->|no| curl["CURL::libcurl"]
+    ms --> json
+    ms --> spd
+
+    subgraph cpplocal["CppLocalLlmCodeAssist (FetchContent, pinned commit)"]
+        ms
+        spd
+        gtest
+    end
+    subgraph fetched["Fetched from GitHub"]
+        whisper
+        ma
+        json
+    end
+```
+
 ## Build
 
 Prerequisites: CMake 3.25+, Git, Python 3 (CppLmmModelStore's CMake requires
@@ -106,6 +278,20 @@ Useful options (`hey-computer --help` for all):
 | `-v` | Debug logs: transcripts, noise floor, whisper output |
 
 ## Model storage
+
+```mermaid
+flowchart LR
+    App["hey-computer"] --> MM["ModelManager"]
+    MM --> MS["deepseek::ModelStore<br/>EnsureModelDir()"]
+    MS --> Home{"model home"}
+    Home -->|DEEPSEEK_MODEL_HOME| H1["that directory"]
+    Home -->|XDG_DATA_HOME| H2["$XDG_DATA_HOME/deepseek/models"]
+    Home -->|"HOME (or USERPROFILE)"| H3["~/.local/share/deepseek/models"]
+    MM -->|missing files| DL["HttpDownload<br/>(.part, then rename)"]
+    DL --> HF["huggingface.co<br/>whisper + Piper voices"]
+    DL --> GH["github.com<br/>Piper release, unpacked with tar"]
+    App -.->|"DeepSeek weights"| Ollama["Ollama's own store<br/>(ollama pull)"]
+```
 
 Models are resolved through `deepseek::ModelStore`, so they live alongside the
 models used by CppLocalLlmCodeAssist:
