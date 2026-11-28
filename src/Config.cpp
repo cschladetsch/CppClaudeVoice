@@ -7,7 +7,9 @@
 #include <cstdlib>
 #include <format>
 #include <functional>
+#include <fstream>
 #include <map>
+#include <sstream>
 #include <set>
 #include <nlohmann/json.hpp>
 #include <ranges>
@@ -21,7 +23,9 @@ Usage: hey-computer [options]
 
 Language model
   --llm BACKEND           deepseek|anthropic (default deepseek)
-  --system TEXT           Replace the voice-assistant system prompt
+  --persona NAME          default|adult (frank, uncensored, swearing allowed; for opted-in adults)
+  --system TEXT           Replace the system prompt entirely (beats --persona)
+  --system-file FILE      Read the system prompt from a text file
   --conversation-timeout M  Minutes of silence before history is cleared (default 10)
 
 DeepSeek (local, via Ollama - the same server CppLocalLlmCodeAssist uses)
@@ -50,6 +54,18 @@ Wake word and skills
   --list-skills           List built-in skills and plugins, then exit
   --acks "Yes?|Go ahead." Replies to a bare wake word, picked at random ("none" = chime only)
   --no-chime              No chimes on wake and timeout (spoken replies only)
+
+Pictures ("draw a cat on a skateboard")
+  --image-backend B       auto|a1111|sdcpp (default auto: an A1111/Forge server at
+                          --image-url if one is running, else stable-diffusion.cpp)
+  --image-url URL         A1111/Forge server (default http://127.0.0.1:7860)
+  --image-model M         sd.cpp model: a file or https URL (default SD-Turbo q8_0 GGUF)
+  --image-build B         sd.cpp build: auto|avx2|avx512|vulkan|cuda12 (default auto:
+                          vulkan, falling back to avx2, on Windows)
+  --image-steps N         Sampling steps (default 1, right for SD-Turbo)
+  --image-size N          Width and height in pixels (default 512)
+  --image-dir DIR         Where pictures are saved (default ~/Pictures/HeyComputer)
+  --no-open-image         Don't open pictures when they're ready
 
 Speech recognition (whisper.cpp)
   --wake-model NAME       Whisper model for wake-word spotting (default tiny.en)
@@ -161,7 +177,28 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
              return {};
          }},
         {"--max-tokens", number(cfg.maxTokens, "--max-tokens")},
-        {"--system", text(cfg.systemPrompt)},
+        {"--system",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             cfg.customPrompt = std::string{v};
+             return {};
+         }},
+        {"--system-file",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             std::ifstream in(std::filesystem::path{std::string{v}}, std::ios::binary);
+             if (!in) return std::unexpected(std::format("--system-file: cannot read '{}'", v));
+             std::stringstream text;
+             text << in.rdbuf();
+             cfg.customPrompt = text.str();
+             return {};
+         }},
+        {"--persona",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             if (v != "default" && v != "adult") {
+                 return std::unexpected(std::format("--persona: unknown persona '{}' (default or adult)", v));
+             }
+             cfg.persona = v;
+             return {};
+         }},
         {"--conversation-timeout", count(cfg.conversationTimeout, "--conversation-timeout")},
         {"--wake-model", text(cfg.wakeModel)},
         {"--wake-word", list(cfg.wakeWords, '|')},
@@ -196,6 +233,24 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
              cfg.actionsFile = std::filesystem::path{std::string{v}};
              return {};
          }},
+        {"--image-backend",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             if (v != "auto" && v != "a1111" && v != "sdcpp") {
+                 return std::unexpected(std::format("--image-backend: unknown backend '{}' (auto, a1111 or sdcpp)", v));
+             }
+             cfg.imageBackend = v;
+             return {};
+         }},
+        {"--image-url", text(cfg.imageUrl)},
+        {"--image-model", text(cfg.imageModel)},
+        {"--image-build", text(cfg.imageBuild)},
+        {"--image-steps", number(cfg.imageSteps, "--image-steps")},
+        {"--image-size", number(cfg.imageSize, "--image-size")},
+        {"--image-dir",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             cfg.imageDir = std::filesystem::path{std::string{v}};
+             return {};
+         }},
         {"--stt-model", text(cfg.sttModel)},
         {"--threads", number(cfg.threads, "--threads")},
         {"--vad-threshold", number(cfg.vadThreshold, "--vad-threshold")},
@@ -225,11 +280,13 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     };
     bool noSkills = false;
     bool noChime = false;
+    bool noOpenImage = false;
     const std::map<std::string_view, bool*> flags{
         {"--no-fallbacks", nullptr},  // handled below (inverted)
         {"--no-skills", &noSkills},
         {"--list-skills", &cfg.listSkills},
         {"--no-chime", &noChime},
+        {"--no-open-image", &noOpenImage},
         {"--follow-up", &cfg.followUp},
         {"--think", &cfg.think},
         {"--list-devices", &cfg.listDevices},
@@ -265,7 +322,16 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     }
 
     if (noSkills) cfg.skills = false;
+    cfg.systemPrompt = cfg.customPrompt ? *cfg.customPrompt
+                       : cfg.persona == "adult" ? std::string{kAdultSystemPrompt}
+                                                : std::string{kDefaultSystemPrompt};
     if (noChime) cfg.chime = false;
+    if (noOpenImage) cfg.openImages = false;
+    if (cfg.imageSteps < 1 || cfg.imageSteps > 150) return std::unexpected("--image-steps must be 1 to 150");
+    if (cfg.imageSize < 64 || cfg.imageSize > 2048 || cfg.imageSize % 64 != 0) {
+        return std::unexpected("--image-size must be a multiple of 64 from 64 to 2048");
+    }
+    while (cfg.imageUrl.ends_with('/')) cfg.imageUrl.pop_back();
     if (cfg.wakeWords.empty()) return std::unexpected("--wake-word: need at least one wake phrase");
     for (const auto& w : cfg.wakeWords) {
         if (auto why = ValidateWakeWord(w); !why.empty()) return std::unexpected(std::format("--wake-word '{}': {}", w, why));
@@ -301,7 +367,7 @@ std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_
         const std::string flag = "--" + key;
         if (value.is_boolean()) {
             // Options that default on are turned off with --no-<key>; the rest default off.
-            const bool defaultsOn = key == "chime" || key == "skills" || key == "fallbacks";
+            const bool defaultsOn = key == "chime" || key == "skills" || key == "fallbacks" || key == "open-image";
             if (value.get<bool>()) {
                 if (!defaultsOn) out.push_back(flag);
             } else if (defaultsOn) {

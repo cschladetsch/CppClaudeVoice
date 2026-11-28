@@ -1,0 +1,62 @@
+#pragma once
+
+#include <expected>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace hc {
+
+struct Config;
+
+/// One picture to make.
+struct ImageJob {
+    std::string prompt;
+    std::filesystem::path output;  // .png to write
+};
+
+/// Something to say while a job runs ("Downloading the image model first...").
+using NotifyFn = std::function<void(std::string)>;
+
+/// Makes job.output from job.prompt. Runs on the image skill's worker thread.
+using ImageGenerator = std::function<std::expected<void, std::string>(const ImageJob& job, const NotifyFn& notify)>;
+
+/// Where pictures go: --image-dir, else ~/Pictures/HeyComputer.
+std::filesystem::path DefaultImageDir();
+
+/// The generator for --image-backend:
+///   auto   - an AUTOMATIC1111 / Forge server at --image-url if one answers,
+///            otherwise stable-diffusion.cpp
+///   a1111  - only the server (A1111, Forge, SD.Next: /sdapi/v1/txt2img)
+///   sdcpp  - only stable-diffusion.cpp: the `sd` CLI and an SD-Turbo model,
+///            both fetched into the model store on first use
+ImageGenerator MakeImageGenerator(const Config& config);
+
+// Pieces, exposed for tests.
+
+/// Picks the stable-diffusion.cpp release asset (a .zip) for this platform
+/// and build ("avx2", "vulkan", "cuda12", ...; "" = the platform's CPU build).
+/// platform is "windows", "linux" or "macos".
+std::optional<std::string> PickSdAsset(std::span<const std::string> assetNames, std::string_view platform,
+                                       std::string_view build);
+
+/// Builds tried in order for --image-build auto on this platform.
+std::vector<std::string> SdBuildsToTry(std::string_view platform, std::string_view build);
+
+/// argv for one sd.cpp run.
+std::vector<std::string> SdCommand(const std::filesystem::path& exe, const std::filesystem::path& model,
+                                   const ImageJob& job, int steps, int size);
+
+/// Body for POST /sdapi/v1/txt2img.
+std::string A1111Request(const ImageJob& job, int size);
+
+/// The first image of a /sdapi/v1/txt2img response, decoded to PNG bytes.
+std::expected<std::string, std::string> A1111Image(std::string_view responseJson);
+
+std::expected<std::string, std::string> Base64Decode(std::string_view text);
+
+}  // namespace hc

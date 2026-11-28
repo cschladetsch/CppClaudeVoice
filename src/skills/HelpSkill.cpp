@@ -17,7 +17,7 @@ std::optional<std::string> HelpSkill::Handle(std::string_view request) {
         return std::nullopt;
     }
     return "I can tell you the time and date and the weather here or in another city, set timers and reminders, "
-           "change the volume, open apps, folders and websites, and search the web. For anything else, just ask me "
+           "change the volume, draw pictures, open apps, folders and websites, and search the web. For anything else, just ask me "
            "a question.";
 }
 

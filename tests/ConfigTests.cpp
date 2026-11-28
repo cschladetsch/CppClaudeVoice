@@ -1,9 +1,11 @@
 #include "Config.hpp"
+#include "TestUtil.hpp"
 
 #include <gtest/gtest.h>
 
 #include <array>
 #include <filesystem>
+#include <fstream>
 #include <vector>
 
 namespace {
@@ -107,6 +109,24 @@ TEST(Config, SystemPromptForbidsPretendActions) {
     EXPECT_EQ(p.find("Hey Computer"), std::string_view::npos);
 }
 
+// A small local model read "you cannot act or know live data" as "refuse
+// things" and turned down "what are penises for?". The prompt must lead with
+// answering, name the sensitive-but-ordinary topics, and scope the limit to
+// actions and live data only.
+TEST(Config, SystemPromptDoesNotInviteOverRefusal) {
+    const std::string_view p = hc::kDefaultSystemPrompt;
+    for (auto topic : {"health", "anatomy", "sex", "reproduction", "medicine"}) {
+        EXPECT_NE(p.find(topic), std::string_view::npos) << topic;
+    }
+    EXPECT_NE(p.find("don't refuse"), std::string_view::npos);
+    const auto answer = p.find("Answer any general-knowledge question");
+    const auto limit = p.find("One limit");
+    ASSERT_NE(answer, std::string_view::npos);
+    ASSERT_NE(limit, std::string_view::npos);
+    EXPECT_LT(answer, limit);  // the permission comes before the restriction
+    EXPECT_EQ(p.find("I don't answer"), std::string_view::npos);
+}
+
 TEST(Config, SeveralWakeWordsAndLists) {
     auto c = Parse({"--wake-word", "hey computer|ok jarvis", "--wake-word", "computer", "--skills", "timer, clock",
                     "--disable-skills", "open", "--acks", "Yes?|Go ahead.", "--no-chime", "--plugins", "p"});
@@ -154,4 +174,39 @@ TEST(Config, FileOptionsThenCommandLine) {
 
     EXPECT_FALSE(hc::ConfigFileArgs("[1,2]"));
     EXPECT_FALSE(hc::ConfigFileArgs(R"({"location": {"x": 1}})"));
+}
+
+TEST(Config, Personas) {
+    auto c = Parse({});
+    ASSERT_TRUE(c);
+    EXPECT_EQ(c->systemPrompt, hc::kDefaultSystemPrompt);
+    c = Parse({"--persona", "adult"});
+    ASSERT_TRUE(c);
+    EXPECT_EQ(c->systemPrompt, hc::kAdultSystemPrompt);
+    EXPECT_NE(c->systemPrompt.find("uncensored"), std::string::npos);
+    EXPECT_NE(c->systemPrompt.find("never pretend"), std::string::npos);  // still no fake actions
+    c = Parse({"--persona", "adult", "--system", "be a pirate"});
+    ASSERT_TRUE(c);
+    EXPECT_EQ(c->systemPrompt, "be a pirate");
+    EXPECT_FALSE(Parse({"--persona", "evil"}));
+
+    hc::test::TempDir dir;
+    const auto file = dir.path() / "prompt.txt";
+    std::ofstream{file} << "from a file";
+    c = Parse({"--system-file", file.string()});
+    ASSERT_TRUE(c) << c.error();
+    EXPECT_EQ(c->systemPrompt, "from a file");
+    EXPECT_FALSE(Parse({"--system-file", (dir.path() / "missing.txt").string()}));
+
+    // From the options file, then overridden on the command line.
+    auto fileArgs = hc::ConfigFileArgs(R"({"persona": "adult"})");
+    ASSERT_TRUE(fileArgs);
+    const std::vector<std::string_view> views(fileArgs->begin(), fileArgs->end());
+    auto base = hc::ParseCommandLine(views);
+    ASSERT_TRUE(base);
+    EXPECT_EQ(base->systemPrompt, hc::kAdultSystemPrompt);
+    const std::array<std::string_view, 2> cli{"--persona", "default"};
+    auto final = hc::ParseCommandLine(cli, *base);
+    ASSERT_TRUE(final);
+    EXPECT_EQ(final->systemPrompt, hc::kDefaultSystemPrompt);
 }

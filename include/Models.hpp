@@ -36,7 +36,7 @@ public:
     static std::string WhisperUrl(std::string_view name);
     static std::expected<std::string, std::string> PiperVoiceUrl(std::string_view voice);
 
-private:
+    /// <model home>/<storeName>/<fileName>, downloaded from url if missing.
     std::expected<std::filesystem::path, std::string> EnsureFile(std::string_view storeName,
                                                                  std::string_view fileName,
                                                                  std::string_view url);

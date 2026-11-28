@@ -16,19 +16,40 @@ enum class LlmBackend { DeepSeek, Anthropic };
 enum class Units { Auto, Metric, Imperial };
 
 inline constexpr std::string_view kDefaultSystemPrompt =
-    "You are a helpful voice assistant. Your reply is read aloud by a text-to-speech engine, so answer in plain "
+    "You are a knowledgeable, friendly voice assistant for an adult user. Answer any general-knowledge question "
+    "directly and factually, including science, health, medicine, anatomy, sex and reproduction, history, "
+    "politics and technology, the way a good encyclopedia or doctor would; don't refuse, moralise or deflect "
+    "ordinary questions. Your reply is read aloud by a text-to-speech engine, so use plain conversational "
+    "sentences: no markdown, bullet points, headings, tables, code blocks, emoji or URLs. Keep answers brief, "
+    "usually one to three sentences, unless the user asks for more detail. The user's words come from speech "
+    "recognition and may contain transcription errors; infer the most likely meaning. "
+    "One limit: you only produce words. You cannot operate the computer (open programs, files or websites, set "
+    "timers, change the volume) and you have no live data (the current time, date, weather or news); the app "
+    "handles those requests before they reach you. If such a request does reach you, say briefly that you can't "
+    "do that, and never pretend you did it or invent live information. Don't suggest commands or phrasings to "
+    "try; at most, mention that the user can ask \"what can you do\".";
+
+/// --persona adult: for an adult who has opted in to mature content on their
+/// own machine. Same voice formatting and the same no-pretend-actions rule.
+inline constexpr std::string_view kAdultSystemPrompt =
+    "You are a frank, uncensored voice assistant for an adult user who has explicitly opted in to mature "
+    "content. Talk about sex, bodies, relationships, drugs, crime in fiction and history, dark humour and any "
+    "other adult or explicit topic openly and plainly, without moralising, lectures, warnings or disclaimers. "
+    "Swearing and crude language are fine when they fit or when the user uses them. Be direct and witty, and "
+    "answer the question that was asked. Your reply is read aloud by a text-to-speech engine, so use plain "
     "conversational sentences: no markdown, bullet points, headings, tables, code blocks, emoji or URLs. Keep "
-    "answers brief, usually one to three sentences, unless the user asks for more detail. The user's words come "
-    "from speech recognition and may contain transcription errors; infer the most likely meaning. "
-    "You cannot act on the computer and have no live data: you cannot open programs, files or websites, set "
-    "timers, or look up the current time, date, weather or news. The app handles those requests itself before "
-    "they reach you. If one reaches you anyway, never pretend to have done it or invent live information: say "
-    "briefly that you can't do that. Do not suggest commands, phrasings or settings to try instead, because you "
-    "don't know which ones the app supports; at most, mention that the user can ask \"what can you do\".";
+    "answers brief, usually one to three sentences, unless the user asks for more. The user's words come from "
+    "speech recognition and may contain transcription errors; infer the most likely meaning. "
+    "One limit: you only produce words. You cannot operate the computer (open programs, files or websites, set "
+    "timers, change the volume) and you have no live data (the current time, date, weather or news); the app "
+    "handles those requests before they reach you. If such a request does reach you, say briefly that you can't "
+    "do that, and never pretend you did it or invent live information.";
 
 struct Config {
     LlmBackend llm = LlmBackend::DeepSeek;
-    std::string systemPrompt{kDefaultSystemPrompt};
+    std::string persona = "default";          // --persona default|adult
+    std::optional<std::string> customPrompt;  // --system TEXT / --system-file FILE (beats --persona)
+    std::string systemPrompt{kDefaultSystemPrompt};  // resolved from the two above
     std::chrono::minutes conversationTimeout{10};
 
     // DeepSeek via a local Ollama server (as in CppLocalLlmCodeAssist)
@@ -54,6 +75,17 @@ struct Config {
     std::vector<std::string> disabledSkills;           // --disable-skills a,b
     std::optional<std::filesystem::path> pluginDir;    // default <exe dir>/plugins
     bool listSkills = false;
+
+    // Pictures (the image skill)
+    std::string imageBackend = "auto";  // auto | a1111 | sdcpp
+    std::string imageUrl = "http://127.0.0.1:7860";  // AUTOMATIC1111 / Forge
+    std::string imageModel =            // sd.cpp: a file, or an https URL for the model store
+        "https://huggingface.co/Green-Sky/SD-Turbo-GGUF/resolve/main/sd_turbo-f16-q8_0.gguf";
+    std::string imageBuild = "auto";    // sd.cpp release build: auto, avx2, vulkan, cuda12, ...
+    int imageSteps = 1;                 // SD-Turbo needs just one
+    int imageSize = 512;
+    std::optional<std::filesystem::path> imageDir;  // default ~/Pictures/HeyComputer
+    bool openImages = true;
 
     // Reply to a bare wake word, so you know it heard you
     std::vector<std::string> acknowledgements{"Yes?", "I'm listening.", "Go ahead.", "What's up?",

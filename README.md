@@ -323,6 +323,8 @@ Useful options (`hey-computer --help` for all):
 | `--skills timer,clock`, `--disable-skills open`, `--list-skills` | Choose skills |
 | `--plugins DIR` | Plugin directory (default `bin/plugins`) |
 | `--config FILE` | Options file (default `~/hey-computer.json`) |
+| `--persona adult` | Frank, uncensored answers with swearing allowed, for adults who opt in (default: `default`) |
+| `--system "..."`, `--system-file FILE` | Your own system prompt (beats `--persona`) |
 | `--location "Sydney"` / `--location "-33.87,151.21"` | Weather home (default: from your IP address) |
 | `--units metric\|imperial` | Weather units (default: imperial in the US, metric elsewhere) |
 | `--actions FILE` | Custom actions file (default `~/actions.json`) |
@@ -357,6 +359,18 @@ wins. Start from [`hey-computer.example.json`](hey-computer.example.json):
 }
 ```
 
+### Personas and the system prompt
+
+The default prompt answers general questions factually, including health,
+anatomy and sex, without moralising. `--persona adult` (or `"persona":
+"adult"` in the settings file) switches to a frank, uncensored prompt where
+explicit topics and swearing are fine. Both keep one rule: the model must
+never claim to have opened something or invent live data. `--system` /
+`--system-file` replace the prompt entirely. The prompt can only steer the
+model: deepseek-r1 has its own safety training and may still refuse some
+things; for fewer refusals, pull an uncensored or "abliterated" model in
+Ollama and pass it with `--ollama-model`.
+
 ### Wake phrases
 
 Any one to three words work: a greeting ("hey", "hi", "ok", ...) and a name.
@@ -388,7 +402,9 @@ flowchart TD
     H -->|volume| V["IAudioEndpointVolume<br/>default output device"]
     H -->|no| P{"plugin claims it?<br/>(bin/plugins/*.dll)"}
     P -->|yes| PR["plugin's reply"]
-    P -->|no| O{"open / launch / go to /<br/>search for ...?"}
+    P -->|no| I{"draw / make a picture of ...?"}
+    I -->|yes| IM["ImageSkill<br/>worker thread -> PNG, opens it,<br/>announces when ready"]
+    I -->|no| O{"open / launch / go to /<br/>search for ...?"}
     O -->|allowlisted| L["CreateProcessW, no shell<br/>explorer.exe, notepad.exe, https URL"]
     O -->|unknown thing| Sorry["Sorry, I don't know how to open X"]
     O -->|no| LLM["DeepSeek or Anthropic"]
@@ -402,12 +418,57 @@ flowchart TD
 | Weather | "what's the weather", "will it rain tomorrow", "weather in Paris on Friday", "how cold is it outside", "do I need an umbrella" |
 | Volume | "set the volume to 3" (out of 10), "volume 40 percent", "louder", "turn it down a lot", "mute", "unmute", "what's the volume" |
 | Dice (sample plugin) | "roll a die", "roll two dice", "flip a coin" |
+| Pictures | "draw a cat on a skateboard", "make me a picture of a lighthouse at night", "generate an image of Mount Fuji in the snow" (see [Pictures](#pictures)) |
 | Open | "open Explorer", "open my downloads folder", "start Notepad", "open calculator", "open task manager", "go to YouTube", "open example dot com" |
 | Web search | "search for C++ coroutines", "look up the Mariana Trench" |
 
 Built-in actions come from a fixed allowlist and are launched without a
 shell; the only spoken text that can reach a command line is a URL-encoded
 search query or a validated domain name.
+
+### Pictures
+
+"Hey Computer, draw a fox in the snow" makes the picture locally and for
+free, saves it to `~/Pictures/HeyComputer/` (named by date and subject), opens
+it, and says "Here's your picture of a fox in the snow" when it's done. You
+can carry on talking while it draws; it makes one picture at a time.
+
+```mermaid
+flowchart LR
+    S["ImageSkill<br/>(worker thread)"] --> B{"--image-backend"}
+    B -->|"auto: server answers?"| A["AUTOMATIC1111 / Forge<br/>POST /sdapi/v1/txt2img<br/>at --image-url"]
+    B -->|"auto: no server, or sdcpp"| SD["stable-diffusion.cpp sd-cli<br/>SD-Turbo q8_0 GGUF, 1 step"]
+    SD -.->|first use| GH["latest GitHub release<br/>vulkan build, avx2 fallback"]
+    SD -.->|first use| HF["huggingface.co<br/>Green-Sky/SD-Turbo-GGUF (2 GB)"]
+    A --> PNG["~/Pictures/HeyComputer/<br/>2026-11-28_181502-a-fox-in-the-snow.png"]
+    SD --> PNG
+```
+
+- **Default: [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)**, the ggml
+  C++ port of Stable Diffusion. On first use the app fetches the latest release
+  into the model store (`<model home>/stable-diffusion.cpp/<build>/`) and the
+  SD-Turbo model (`<model home>/sd-models/`), saying so while it downloads.
+  SD-Turbo needs one sampling step, so a 512×512 picture takes a few seconds
+  on a GPU and well under a minute on a CPU. On Windows it tries the Vulkan
+  build (any NVIDIA, AMD or Intel GPU) and falls back to the AVX2 CPU build;
+  `--image-build cuda12` (or `avx512`, ...) picks one.
+- **AUTOMATIC1111, Forge or SD.Next**: if one is running at `--image-url`
+  (default `http://127.0.0.1:7860`, started with `--api`), `auto` uses it
+  instead, with whatever checkpoint it has loaded. `--image-backend sdcpp` or
+  `a1111` forces one.
+- Any SD 1.x/2.x/SDXL checkpoint works with sd.cpp: `--image-model D:\models\juggernaut.safetensors --image-steps 25`
+  (more than four steps turns classifier-free guidance on). Nothing filters
+  prompts or pictures; it's your machine.
+
+| Option (or `~/hey-computer.json` key) | Default |
+|---|---|
+| `--image-backend` | `auto` |
+| `--image-url` | `http://127.0.0.1:7860` |
+| `--image-model` | SD-Turbo q8_0 GGUF from Hugging Face |
+| `--image-build` | `auto` |
+| `--image-steps`, `--image-size` | `1`, `512` |
+| `--image-dir` | `~/Pictures/HeyComputer` |
+| `--no-open-image` (`"open-image": false`) | pictures open when ready |
 
 ### Adding a skill
 
@@ -525,7 +586,7 @@ flowchart LR
     Home -->|"HOME (or USERPROFILE)"| H3["~/.local/share/deepseek/models"]
     MM -->|missing files| DL["HttpDownload<br/>(.part, then rename)"]
     DL --> HF["huggingface.co<br/>whisper + Piper voices"]
-    DL --> GH["github.com<br/>Piper release, unpacked with tar"]
+    DL --> GH["github.com<br/>Piper and stable-diffusion.cpp releases,<br/>unpacked with tar"]
     App -.->|"DeepSeek weights"| Ollama["Ollama's own store<br/>(ollama pull)"]
 ```
 
@@ -537,6 +598,8 @@ models used by CppLocalLlmCodeAssist:
 <model home>/whisper/ggml-base.en.bin
 <model home>/piper-voices/en_US-lessac-medium.onnx(.json)
 <model home>/piper-2023.11.14-2/piper/piper[.exe]
+<model home>/stable-diffusion.cpp/vulkan/.../sd-cli[.exe]   (first picture)
+<model home>/sd-models/sd_turbo-f16-q8_0.gguf             (first picture)
 ```
 
 `<model home>` is `DEEPSEEK_MODEL_HOME`, else `$XDG_DATA_HOME/deepseek/models`,
@@ -598,7 +661,8 @@ src/
   Skill.cpp       ISkill registry, SkillSet, enable/disable
   Plugins.cpp     loads plugin DLLs / shared objects
   skills/         one file per built-in skill, each self-registering:
-                  CustomActionSkill (actions.json), Help, Timer, Clock, Weather, Volume, Open
+                  CustomActionSkill (actions.json), Help, Timer, Clock, Weather, Volume, Image, Open
+  ImageGen.cpp    picture backends: stable-diffusion.cpp (fetched on first use) and A1111/Forge
   Actions.cpp     allowlisted open/launch/search router used by OpenSkill
   Volume.cpp      master volume: Core Audio on Windows, pactl/osascript elsewhere
   Acknowledger.cpp  random, never-repeating "Yes?" replies
@@ -615,7 +679,7 @@ src/
   Process.cpp     spawn without a shell (CreateProcessW / posix_spawnp)
   Config.cpp      CLI and options-file parsing
 plugins/          sample C plugin (dice) and hc_add_plugin()
-tests/            GoogleTest suites, one file per component (151 tests, all offline),
+tests/            GoogleTest suites, one file per component (167 tests, all offline),
                   including the plugin loader against the real dice plugin
 docs/             demo GIF, its transcript and the script that renders it
 actions.example.json     sample ~/actions.json

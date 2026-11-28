@@ -10,6 +10,7 @@ add_executable(hc_tests
     ConfigTests.cpp
     CustomActionsTests.cpp
     HttpTests.cpp
+    ImageTests.cpp
     ModelsTests.cpp
     OllamaTests.cpp
     PluginTests.cpp

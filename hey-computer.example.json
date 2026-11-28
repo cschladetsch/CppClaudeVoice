@@ -1,12 +1,25 @@
 {
   "_readme": "Copy to ~/hey-computer.json (%USERPROFILE%\\hey-computer.json on Windows), or pass --config FILE. Keys are the long command-line options without the leading dashes; lists repeat the option; true/false switch flags. Anything given on the command line wins over this file.",
-  "wake-word": ["hey computer", "ok computer"],
-  "acks": ["Yes?", "I'm listening.", "Go ahead.", "What's up?", "I'm here."],
+  "wake-word": [
+    "hey computer",
+    "ok computer"
+  ],
+  "acks": [
+    "Yes?",
+    "I'm listening.",
+    "Go ahead.",
+    "What's up?",
+    "I'm here."
+  ],
   "chime": true,
+  "persona": "default",
   "location": "",
   "units": "auto",
   "disable-skills": [],
   "llm": "deepseek",
   "ollama-model": "deepseek-r1:8b",
-  "follow-up": false
+  "follow-up": false,
+  "image-backend": "auto",
+  "image-url": "http://127.0.0.1:7860",
+  "open-image": true
 }

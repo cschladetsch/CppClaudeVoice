@@ -22,6 +22,7 @@ add_library(hc_core STATIC
     Anthropic.cpp
     Config.cpp
     Http.cpp
+    ImageGen.cpp
     Models.cpp
     Ollama.cpp
     Plugins.cpp
