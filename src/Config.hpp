@@ -1,0 +1,77 @@
+#pragma once
+
+#include <chrono>
+#include <expected>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace hc {
+
+enum class TtsEngine { Piper, Espeak, None };
+enum class LlmBackend { DeepSeek, Anthropic };
+
+inline constexpr std::string_view kDefaultSystemPrompt =
+    "You are a helpful voice assistant; the user wakes you by saying \"Hey Computer\". Your reply is "
+    "read aloud by a text-to-speech engine, so answer in plain conversational "
+    "sentences: no markdown, bullet points, headings, tables, code blocks, emoji or "
+    "URLs. Keep answers brief, usually one to three sentences, unless the user asks "
+    "for more detail. The user's words come from speech recognition and may contain "
+    "transcription errors; infer the most likely meaning.";
+
+struct Config {
+    LlmBackend llm = LlmBackend::DeepSeek;
+    std::string systemPrompt{kDefaultSystemPrompt};
+    std::chrono::minutes conversationTimeout{10};
+
+    // DeepSeek via a local Ollama server (as in CppLocalLlmCodeAssist)
+    std::string ollamaUrl = "http://127.0.0.1:11434";
+    std::string ollamaModel = "deepseek-r1:8b";
+    int ollamaContext = 8192;
+    bool think = false;
+
+    // Anthropic (--llm anthropic)
+    std::string apiKey;
+    std::string model = "anthropic-opus-5-5";
+    std::string effort = "low";
+    int maxTokens = 16000;
+    bool serverFallbacks = true;
+
+    // Speech recognition
+    std::string wakeModel = "tiny.en";
+    std::string sttModel = "base.en";
+    int threads = 0;                 // 0 = pick from hardware_concurrency
+    float vadThreshold = 0.0f;       // 0 = adaptive noise floor
+    std::chrono::milliseconds silenceHangover{800};
+    std::chrono::seconds commandTimeout{8};
+    std::chrono::seconds maxUtterance{20};
+    bool followUp = false;           // keep listening without the wake word after a reply
+    int captureDevice = -1;          // -1 = system default
+    bool listDevices = false;
+
+    // Text to speech
+    TtsEngine tts = TtsEngine::Piper;
+    std::string piperVoice = "en_US-lessac-medium";
+    std::optional<std::filesystem::path> piperExe;
+    std::string espeakVoice = "en-us";
+
+    // Storage / misc
+    std::optional<std::filesystem::path> modelHome;
+    bool downloadOnly = false;
+    bool textMode = false;           // type prompts instead of speaking them
+    bool verbose = false;
+    bool showHelp = false;
+};
+
+std::string Usage();
+
+/// Parses argv[1..]. Does not touch the environment.
+std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_view> args);
+
+/// Portable, warning-free getenv.
+std::optional<std::string> GetEnv(const char* name);
+bool SetEnv(const char* name, const std::string& value);
+
+}  // namespace hc

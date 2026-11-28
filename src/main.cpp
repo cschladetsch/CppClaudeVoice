@@ -1,0 +1,140 @@
+#include "Assistant.hpp"
+#include "Audio.hpp"
+#include "Anthropic.hpp"
+#include "Config.hpp"
+#include "Models.hpp"
+#include "Ollama.hpp"
+#include "Stt.hpp"
+#include "Tts.hpp"
+
+#include <ModelStore.hpp>
+#include <spdlog/spdlog.h>
+
+#include <atomic>
+#include <csignal>
+#include <format>
+#include <iostream>
+#include <vector>
+
+namespace {
+
+std::atomic<bool> g_stop{false};
+static_assert(std::atomic<bool>::is_always_lock_free);
+
+extern "C" void OnSignal(int) { g_stop.store(true); }
+
+int Fail(std::string_view message) {
+    spdlog::error("{}", message);
+    return 1;
+}
+
+std::expected<std::unique_ptr<hc::ChatBackend>, std::string> MakeBackend(hc::Config& config) {
+    if (config.llm == hc::LlmBackend::Anthropic) {
+        if (auto key = hc::GetEnv("ANTHROPIC_API_KEY")) config.apiKey = *key;
+        if (config.apiKey.empty()) return std::unexpected("--llm anthropic needs ANTHROPIC_API_KEY");
+        spdlog::info("llm: Anthropic {} (effort {})", config.model, config.effort);
+        return std::make_unique<hc::AnthropicClient>(hc::AnthropicOptions{
+            .apiKey = config.apiKey,
+            .model = config.model,
+            .effort = config.effort,
+            .maxTokens = config.maxTokens,
+            .systemPrompt = config.systemPrompt,
+            .serverFallbacks = config.serverFallbacks,
+        });
+    }
+
+    auto client = std::make_unique<hc::OllamaClient>(hc::OllamaOptions{
+        .baseUrl = config.ollamaUrl,
+        .model = config.ollamaModel,
+        .systemPrompt = config.systemPrompt,
+        .numCtx = config.ollamaContext,
+        .think = config.think,
+    });
+    // Ollama owns the weights; the shared store is only consulted for
+    // information, exactly as CppLocalLlmCodeAssist does.
+    if (!deepseek::ModelStore::ModelExists(config.ollamaModel)) {
+        spdlog::debug("'{}' is not in the shared model store ({}); Ollama manages its own copy", config.ollamaModel,
+                      deepseek::ModelStore::ResolveModelPath(config.ollamaModel));
+    }
+    auto pulled = client->ListModels();
+    if (!pulled) return std::unexpected(pulled.error());
+    if (!hc::OllamaClient::HasModel(*pulled, config.ollamaModel)) {
+        return std::unexpected(std::format("Ollama has not pulled '{0}'. Run: ollama pull {0}", config.ollamaModel));
+    }
+    spdlog::info("llm: DeepSeek {} via Ollama at {}", config.ollamaModel, config.ollamaUrl);
+    return client;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::vector<std::string_view> args(argv + 1, argv + argc);
+    auto parsed = hc::ParseCommandLine(args);
+    if (!parsed) {
+        std::cerr << "hey-computer: " << parsed.error() << "\n\n" << hc::Usage();
+        return 2;
+    }
+    hc::Config config = std::move(*parsed);
+    if (config.showHelp) {
+        std::cout << hc::Usage();
+        return 0;
+    }
+
+    spdlog::set_pattern("%^[%l]%$ %v");
+    spdlog::set_level(config.verbose ? spdlog::level::debug : spdlog::level::info);
+    hc::Transcriber::QuietLogging();
+
+    if (config.listDevices) {
+        auto devices = hc::ListCaptureDevices();
+        if (!devices) return Fail(devices.error());
+        for (std::size_t i = 0; i < devices->size(); ++i) std::cout << i << ": " << (*devices)[i] << '\n';
+        return 0;
+    }
+
+    std::signal(SIGINT, OnSignal);
+    std::signal(SIGTERM, OnSignal);
+
+    hc::ModelManager models{config.modelHome};
+    spdlog::info("model store: {}", models.Home().string());
+
+    // Models first, so --download-only works without an API key or microphone.
+    std::unique_ptr<hc::Transcriber> wake, stt;
+    if (!config.textMode || config.downloadOnly) {
+        auto sttPath = models.EnsureWhisper(config.sttModel);
+        if (!sttPath) return Fail(sttPath.error());
+        auto wakePath = models.EnsureWhisper(config.wakeModel);
+        if (!wakePath) return Fail(wakePath.error());
+
+        if (!config.downloadOnly) {
+            auto s = hc::Transcriber::Load(*sttPath, config.threads);
+            if (!s) return Fail(s.error());
+            stt = std::move(*s);
+            if (config.wakeModel != config.sttModel) {
+                auto w = hc::Transcriber::Load(*wakePath, config.threads);
+                if (!w) return Fail(w.error());
+                wake = std::move(*w);
+            }
+        }
+    }
+    auto speech = hc::MakeSpeech(config, models);
+    if (!speech) return Fail(speech.error());
+    if (config.downloadOnly) {
+        std::cout << "All models are in " << models.Home().string() << '\n';
+        return 0;
+    }
+
+    auto llm = MakeBackend(config);
+    if (!llm) return Fail(llm.error());
+
+    hc::Speech& voice = **speech;
+    if (config.textMode) {
+        hc::Assistant{config, **llm, voice, std::nullopt}.RunText(g_stop);
+    } else {
+        auto mic = hc::Microphone::Open(config.captureDevice);
+        if (!mic) return Fail(mic.error());
+        hc::Transcriber& wakeModel = wake ? *wake : *stt;
+        hc::Assistant{config, **llm, voice, hc::Assistant::Ears{**mic, wakeModel, *stt}}.Run(g_stop);
+    }
+    std::cout << "\nBye.\n";
+    return 0;
+}

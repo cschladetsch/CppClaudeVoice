@@ -1,0 +1,44 @@
+#pragma once
+
+#include "Config.hpp"
+#include "Models.hpp"
+
+#include <expected>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace hc {
+
+/// Text-to-speech. Engines only render a sentence to a WAV file; Say()
+/// pipelines rendering of sentence N+1 with playback of sentence N so speech
+/// starts after the first sentence instead of after the whole reply.
+class Speech {
+public:
+    virtual ~Speech();
+    std::expected<void, std::string> Say(std::string_view text);
+
+protected:
+    Speech();
+    virtual std::expected<void, std::string> Render(const std::string& sentence, const std::filesystem::path& wav) = 0;
+    [[nodiscard]] const std::filesystem::path& WorkDir() const { return workDir_; }
+
+private:
+    std::filesystem::path workDir_;
+};
+
+class SilentSpeech final : public Speech {
+protected:
+    std::expected<void, std::string> Render(const std::string&, const std::filesystem::path&) override { return {}; }
+};
+
+std::expected<std::unique_ptr<Speech>, std::string> MakeSpeech(const Config& config, ModelManager& models);
+
+/// Strips markdown and symbols a TTS engine would read out literally.
+std::string SpeakableText(std::string_view text);
+/// Splits into sentences, merging fragments that are too short to sound natural.
+std::vector<std::string> SplitSentences(std::string_view text);
+
+}  // namespace hc
