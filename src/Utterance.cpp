@@ -1,7 +1,10 @@
 #include "Utterance.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
+#include <ranges>
 
 namespace hc {
 namespace {
@@ -13,6 +16,29 @@ constexpr std::array<std::string_view, 15> kLeadIns{
 constexpr std::array<std::string_view, 6> kTrailers{" for me please", " for me now", " right now", " for me",
                                                     " please", " now"};
 
+
+std::optional<int> SmallNumber(std::string_view w) {
+    static constexpr std::array<std::string_view, 20> kOnes{
+        "zero",    "one",     "two",       "three",    "four",     "five",    "six",
+        "seven",   "eight",   "nine",      "ten",      "eleven",   "twelve",  "thirteen",
+        "fourteen", "fifteen", "sixteen",  "seventeen", "eighteen", "nineteen"};
+    for (std::size_t i = 0; i < kOnes.size(); ++i) {
+        if (kOnes[i] == w) return static_cast<int>(i);
+    }
+    return std::nullopt;
+}
+
+std::optional<int> Tens(std::string_view w) {
+    static constexpr std::array<std::string_view, 8> kTens{"twenty", "thirty",  "forty",  "fifty",
+                                                           "sixty",  "seventy", "eighty", "ninety"};
+    for (std::size_t i = 0; i < kTens.size(); ++i) {
+        if (kTens[i] == w) return static_cast<int>(20 + 10 * i);
+    }
+    return std::nullopt;
+}
+
+bool At(const std::vector<std::string>& t, std::size_t i, std::string_view w) { return i < t.size() && t[i] == w; }
+
 }  // namespace
 
 std::string NormalizeText(std::string_view text) {
@@ -20,7 +46,7 @@ std::string NormalizeText(std::string_view text) {
     bool space = false;
     for (char raw : text) {
         const auto c = static_cast<unsigned char>(raw);
-        if (std::isalnum(c) || raw == '.' || raw == '-' || raw == '\'' || raw == '+' || raw == '#') {
+        if (std::isalnum(c) || raw == '.' || raw == '-' || raw == '\'' || raw == '+' || raw == '#' || raw == '%') {
             if (space && !out.empty()) out.push_back(' ');
             space = false;
             out.push_back(static_cast<char>(std::tolower(c)));
@@ -73,5 +99,67 @@ bool HasPhrase(std::string_view s, std::string_view phrase) {
 }
 
 bool HasWord(std::string_view s, std::string_view word) { return HasPhrase(s, word); }
+
+std::vector<std::string> SplitWords(std::string_view s) {
+    std::vector<std::string> out;
+    for (auto w : s | std::views::split(' ')) {
+        if (!std::ranges::empty(w)) out.emplace_back(w.begin(), w.end());
+    }
+    return out;
+}
+
+bool AnyWord(std::string_view s, std::initializer_list<std::string_view> words) {
+    return std::ranges::any_of(words, [&](std::string_view w) { return HasWord(s, w); });
+}
+
+bool AnyPhrase(std::string_view s, std::initializer_list<std::string_view> phrases) {
+    return std::ranges::any_of(phrases, [&](std::string_view p) { return HasPhrase(s, p); });
+}
+
+bool OneOf(std::string_view s, std::initializer_list<std::string_view> options) {
+    return std::ranges::contains(options, s);
+}
+
+
+std::optional<SpokenNumber> ParseNumberAt(const std::vector<std::string>& t, std::size_t i) {
+    if (i >= t.size()) return std::nullopt;
+    const std::string& w = t[i];
+    if (w == "half" && (At(t, i + 1, "a") || At(t, i + 1, "an"))) return SpokenNumber{0.5, i + 2};
+    if ((w == "a" || w == "an") && At(t, i + 1, "couple") && At(t, i + 2, "of")) return SpokenNumber{2, i + 3};
+    if (w == "couple" && At(t, i + 1, "of")) return SpokenNumber{2, i + 2};
+    if (w == "a" || w == "an") {
+        if (At(t, i + 1, "hundred")) return SpokenNumber{100, i + 2};
+        return SpokenNumber{1, i + 1};
+    }
+    if (!w.empty() && std::isdigit(static_cast<unsigned char>(w.front()))) {
+        double v = 0;
+        auto [p, ec] = std::from_chars(w.data(), w.data() + w.size(), v);
+        if (ec != std::errc{} || p != w.data() + w.size()) return std::nullopt;
+        return SpokenNumber{v, i + 1};
+    }
+    double v = 0;
+    std::size_t next = i;
+    if (auto tens = Tens(w)) {
+        v = *tens;
+        next = i + 1;
+        if (next < t.size()) {
+            if (auto ones = SmallNumber(t[next]); ones && *ones > 0 && *ones < 10) {
+                v += *ones;
+                ++next;
+            }
+        }
+    } else if (auto small = SmallNumber(w)) {
+        v = *small;
+        next = i + 1;
+    } else {
+        return std::nullopt;
+    }
+    if (At(t, next, "hundred")) {
+        v *= 100;
+        ++next;
+    }
+    return SpokenNumber{v, next};
+}
+
 
 }  // namespace hc

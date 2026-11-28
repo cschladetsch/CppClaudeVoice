@@ -102,6 +102,7 @@ WakeWordMatcher::WakeWordMatcher(std::string_view phrase) {
         displayName_ += (displayName_.empty() ? "" : " ") + TitleCase(NormalizeWord(words[i]));
     }
     display_ = greeting_.empty() ? displayName_ : TitleCase(greeting_) + " " + displayName_;
+    nameKey_ = SoundKey(name_);
     for (const auto& known : kKnownNames) {
         if (known.name == name_) aliases_.assign(known.aliases.begin(), known.aliases.end());
     }
@@ -115,12 +116,73 @@ bool WakeWordMatcher::IsGreeting(std::string_view w) const {
 
 bool WakeWordMatcher::SoundsLikeName(std::string_view w) const {
     if (w == name_ || std::ranges::contains(aliases_, w)) return true;
+    if (w.size() < 4 || !SameSound(w.front(), name_.front())) return false;
     // Long names tolerate two slips ("computeher"), short ones one ("clause").
     const std::size_t tolerance = name_.size() >= 7 ? 2 : 1;
-    return w.size() >= 4 && SameSound(w.front(), name_.front()) && EditDistance(w, name_) <= tolerance;
+    if (EditDistance(w, name_) <= tolerance) return true;
+    // Sound-alike: same consonant skeleton give or take one sound.
+    const std::string key = SoundKey(w);
+    return nameKey_.size() >= 4 && key.size() + 1 >= nameKey_.size() && key.size() <= nameKey_.size() + 1 &&
+           EditDistance(key, nameKey_) <= 1;
+}
+
+std::string SoundKey(std::string_view w) {
+    std::string out;
+    for (std::size_t i = 0; i < w.size(); ++i) {
+        char c = w[i];
+        const char next = i + 1 < w.size() ? w[i + 1] : '\0';
+        if (c == 'p' && next == 'h') {
+            c = 'f';
+            ++i;
+        } else if (c == 'c' && next == 'k') {
+            c = 'k';
+            ++i;
+        } else if (c == 'c' || c == 'q') {
+            c = 'k';
+        } else if (c == 'v') {
+            c = 'f';
+        } else if (c == 'z') {
+            c = 's';
+        } else if (c == 'w' || c == 'h' || c == 'y') {
+            if (i == 0) out.push_back(c);
+            continue;  // semi-vowels and h carry little
+        }
+        const bool vowel = c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u';
+        if (vowel && i > 0) continue;
+        if (!out.empty() && out.back() == c) continue;
+        out.push_back(c);
+    }
+    return out;
+}
+
+WakePhrases::WakePhrases(const std::vector<std::string>& phrases) {
+    for (const auto& p : phrases) matchers_.emplace_back(p);
+    if (matchers_.empty()) matchers_.emplace_back(kDefaultWakeWord);
+}
+
+std::optional<WakeWordMatcher::Match> WakePhrases::Find(std::string_view transcript) const {
+    std::optional<std::pair<std::size_t, WakeWordMatcher::Match>> best;
+    for (const auto& m : matchers_) {
+        auto hit = m.FindAt(transcript);
+        if (hit && (!best || hit->first < best->first)) best = std::move(hit);
+    }
+    if (!best) return std::nullopt;
+    return std::move(best->second);
+}
+
+std::string WakePhrases::Prompt() const {
+    std::string out;
+    for (const auto& m : matchers_) out += (out.empty() ? "" : " ") + m.Display() + ".";
+    return out;
 }
 
 std::optional<WakeWordMatcher::Match> WakeWordMatcher::Find(std::string_view transcript) const {
+    auto hit = FindAt(transcript);
+    if (!hit) return std::nullopt;
+    return std::move(hit->second);
+}
+
+std::optional<std::pair<std::size_t, WakeWordMatcher::Match>> WakeWordMatcher::FindAt(std::string_view transcript) const {
     // Words as views into the transcript; commas separate too ("Hey,Computer").
     std::vector<std::string_view> words;
     std::size_t start = std::string_view::npos;
@@ -134,12 +196,13 @@ std::optional<WakeWordMatcher::Match> WakeWordMatcher::Find(std::string_view tra
         }
     }
 
-    auto remainderAfter = [&](std::size_t last) {
+    auto remainderAfter = [&](std::size_t firstWord, std::size_t last) {
         const auto end = static_cast<std::size_t>(words[last].data() + words[last].size() - transcript.data());
         std::string_view rest = transcript.substr(end);
         const auto first = rest.find_first_not_of(" \t\r\n,.!?;:-");
         rest = first == std::string_view::npos ? std::string_view{} : rest.substr(first);
-        return Match{.remainder = std::string{rest}};
+        const auto at = static_cast<std::size_t>(words[firstWord].data() - transcript.data());
+        return std::pair{at, Match{.remainder = std::string{rest}}};
     };
 
     for (std::size_t i = 0; i < words.size(); ++i) {
@@ -165,14 +228,14 @@ std::optional<WakeWordMatcher::Match> WakeWordMatcher::Find(std::string_view tra
                     bestScore = score;
                 }
             }
-            if (best) return remainderAfter(*best);
+            if (best) return remainderAfter(i > 0 && needGreeting ? i - 1 : i, *best);
         }
         // Run-together forms: "heycomputer", "okcomputer".
         if (needGreeting) {
             for (std::string_view g : {std::string_view{greeting_}, std::string_view{"hey"}, std::string_view{"hi"},
                                        std::string_view{"hay"}, std::string_view{"ok"}, std::string_view{"okay"}}) {
                 if (w.size() > g.size() + 3 && w.starts_with(g) && SoundsLikeName(std::string_view{w}.substr(g.size()))) {
-                    return remainderAfter(i);
+                    return remainderAfter(i, i);
                 }
             }
         }

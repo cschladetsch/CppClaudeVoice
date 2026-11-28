@@ -1,7 +1,12 @@
-#include "Skills.hpp"
+#include "Config.hpp"
+#include "Skill.hpp"
+#include "skills/ClockSkill.hpp"
+#include "skills/HelpSkill.hpp"
+#include "skills/TimerSkill.hpp"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 
 using namespace std::chrono_literals;
@@ -140,7 +145,7 @@ TEST(HelpSkill, ListsAbilities) {
 }
 
 namespace {
-struct Fixed final : hc::Skill {
+struct Fixed final : hc::ISkill {
     std::string reply;
     explicit Fixed(std::string r) : reply(std::move(r)) {}
     std::string_view Name() const override { return "fixed"; }
@@ -154,9 +159,36 @@ struct Fixed final : hc::Skill {
 
 TEST(SkillSet, FirstClaimWinsAndPollsAll) {
     hc::SkillSet set;
-    set.Add(std::make_unique<Fixed>("one"));
-    set.Add(std::make_unique<Fixed>("two"));
+    set.Add(std::make_unique<Fixed>("two"), 20);
+    set.Add(std::make_unique<Fixed>("one"), 10);  // lower priority number goes first
     EXPECT_EQ(set.Handle("me"), "one");
     EXPECT_FALSE(set.Handle("nothing"));
     EXPECT_EQ(set.Poll(), (std::vector<std::string>{"one", "two"}));
+}
+
+TEST(SkillRegistry, BuiltInsRegisterThemselves) {
+    for (auto name : {"actions", "help", "timer", "clock", "weather", "volume", "open"}) {
+        EXPECT_NE(hc::SkillRegistry::Find(name), nullptr) << name;
+    }
+    const auto all = hc::SkillRegistry::All();
+    ASSERT_GE(all.size(), 7u);
+    EXPECT_EQ(all.front()->name, "actions");  // the user's own phrases win
+    EXPECT_TRUE(std::ranges::is_sorted(all, {}, &hc::SkillInfo::priority));
+}
+
+TEST(SkillRegistry, EnableAndDisable) {
+    hc::Config c;
+    c.pluginDir = "does-not-exist";
+    EXPECT_TRUE(hc::SkillEnabled(c, "weather"));
+    c.disabledSkills = {"weather"};
+    EXPECT_FALSE(hc::SkillEnabled(c, "weather"));
+    c.disabledSkills.clear();
+    c.onlySkills = {"timer", "clock"};
+    EXPECT_FALSE(hc::SkillEnabled(c, "weather"));
+    EXPECT_TRUE(hc::SkillEnabled(c, "clock"));
+    auto set = hc::BuildSkills(c);
+    EXPECT_EQ(set.Names(), (std::vector<std::string>{"timer", "clock"}));
+    c.skills = false;
+    EXPECT_EQ(hc::BuildSkills(c).Size(), 0u);
+    EXPECT_NE(hc::DescribeSkills(hc::Config{}).find("weather"), std::string::npos);
 }

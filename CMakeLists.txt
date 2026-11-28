@@ -32,6 +32,7 @@ option(HC_BUILD_TESTS "Build unit tests" ON)
 include(cmake/Dependencies.cmake)
 
 add_subdirectory(src)
+add_subdirectory(plugins)
 
 if(HC_BUILD_TESTS)
     enable_testing()

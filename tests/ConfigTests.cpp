@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <filesystem>
 #include <vector>
 
 namespace {
@@ -84,13 +86,13 @@ TEST(Config, LlmSelection) {
 TEST(Config, WakeWordAndSkills) {
     auto c = Parse({});
     ASSERT_TRUE(c);
-    EXPECT_EQ(c->wakeWord, "hey computer");
+    EXPECT_EQ(c->wakeWords, std::vector<std::string>{"hey computer"});
     EXPECT_TRUE(c->skills);
     EXPECT_EQ(c->units, hc::Units::Auto);
     c = Parse({"--wake-word", "ok jarvis", "--location", "Sydney", "--units", "imperial", "--actions", "a.json",
                "--no-skills"});
     ASSERT_TRUE(c) << c.error();
-    EXPECT_EQ(c->wakeWord, "ok jarvis");
+    EXPECT_EQ(c->wakeWords, std::vector<std::string>{"ok jarvis"});
     EXPECT_EQ(c->location, "Sydney");
     EXPECT_EQ(c->units, hc::Units::Imperial);
     EXPECT_EQ(c->actionsFile, std::filesystem::path{"a.json"});
@@ -103,4 +105,53 @@ TEST(Config, SystemPromptForbidsPretendActions) {
     const std::string_view p = hc::kDefaultSystemPrompt;
     EXPECT_NE(p.find("never pretend"), std::string_view::npos);
     EXPECT_EQ(p.find("Hey Computer"), std::string_view::npos);
+}
+
+TEST(Config, SeveralWakeWordsAndLists) {
+    auto c = Parse({"--wake-word", "hey computer|ok jarvis", "--wake-word", "computer", "--skills", "timer, clock",
+                    "--disable-skills", "open", "--acks", "Yes?|Go ahead.", "--no-chime", "--plugins", "p"});
+    ASSERT_TRUE(c) << c.error();
+    EXPECT_EQ(c->wakeWords, (std::vector<std::string>{"hey computer", "ok jarvis", "computer"}));
+    EXPECT_EQ(c->onlySkills, (std::vector<std::string>{"timer", "clock"}));
+    EXPECT_EQ(c->disabledSkills, std::vector<std::string>{"open"});
+    EXPECT_EQ(c->acknowledgements, (std::vector<std::string>{"Yes?", "Go ahead."}));
+    EXPECT_FALSE(c->chime);
+    EXPECT_EQ(c->pluginDir, std::filesystem::path{"p"});
+    c = Parse({"--acks", "none"});
+    ASSERT_TRUE(c);
+    EXPECT_TRUE(c->acknowledgements.empty());
+    EXPECT_FALSE(hc::Config{}.acknowledgements.empty());
+}
+
+TEST(Config, FileOptionsThenCommandLine) {
+    auto fileArgs = hc::ConfigFileArgs(R"({
+        "_comment": "ignored",
+        "wake-word": ["hey computer", "ok jarvis"],
+        "location": "Sydney",
+        "ollama-ctx": 4096,
+        "follow-up": true,
+        "chime": false,
+        "acks": ["Yes?", "Sir?"],
+        "disable-skills": ["open"]
+    })");
+    ASSERT_TRUE(fileArgs) << fileArgs.error();
+    const std::vector<std::string_view> views(fileArgs->begin(), fileArgs->end());
+    auto base = hc::ParseCommandLine(views);
+    ASSERT_TRUE(base) << base.error();
+    EXPECT_EQ(base->wakeWords, (std::vector<std::string>{"hey computer", "ok jarvis"}));
+    EXPECT_EQ(base->location, "Sydney");
+    EXPECT_EQ(base->ollamaContext, 4096);
+    EXPECT_TRUE(base->followUp);
+    EXPECT_FALSE(base->chime);
+
+    // The command line replaces lists from the file rather than adding to them.
+    const std::array<std::string_view, 2> cli{"--wake-word", "hey friday"};
+    auto final = hc::ParseCommandLine(cli, *base);
+    ASSERT_TRUE(final) << final.error();
+    EXPECT_EQ(final->wakeWords, std::vector<std::string>{"hey friday"});
+    EXPECT_EQ(final->acknowledgements, (std::vector<std::string>{"Yes?", "Sir?"}));
+    EXPECT_EQ(final->location, "Sydney");
+
+    EXPECT_FALSE(hc::ConfigFileArgs("[1,2]"));
+    EXPECT_FALSE(hc::ConfigFileArgs(R"({"location": {"x": 1}})"));
 }

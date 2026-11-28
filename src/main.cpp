@@ -4,7 +4,7 @@
 #include "Config.hpp"
 #include "Models.hpp"
 #include "Ollama.hpp"
-#include "Skills.hpp"
+#include "Skill.hpp"
 #include "Stt.hpp"
 #include "Tts.hpp"
 
@@ -13,7 +13,10 @@
 
 #include <atomic>
 #include <csignal>
+#include <filesystem>
 #include <format>
+#include <fstream>
+#include <sstream>
 #include <iostream>
 #include <vector>
 
@@ -70,7 +73,36 @@ std::expected<std::unique_ptr<hc::ChatBackend>, std::string> MakeBackend(hc::Con
 
 int main(int argc, char** argv) {
     std::vector<std::string_view> args(argv + 1, argv + argc);
-    auto parsed = hc::ParseCommandLine(args);
+
+    // Options file first (~/hey-computer.json or --config FILE); the command line wins.
+    std::optional<std::filesystem::path> configFile;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "--config" && i + 1 < args.size()) configFile = std::filesystem::path{std::string{args[i + 1]}};
+        else if (args[i].starts_with("--config=")) configFile = std::filesystem::path{std::string{args[i].substr(9)}};
+    }
+    hc::Config base;
+    const auto file = configFile.value_or(hc::DefaultConfigFile());
+    if (std::error_code ec; std::filesystem::exists(file, ec)) {
+        std::ifstream in(file, std::ios::binary);
+        std::stringstream text;
+        text << in.rdbuf();
+        auto fileArgs = hc::ConfigFileArgs(text.str());
+        if (!fileArgs) {
+            std::cerr << "hey-computer: " << file.string() << ": " << fileArgs.error() << '\n';
+            return 2;
+        }
+        const std::vector<std::string_view> views(fileArgs->begin(), fileArgs->end());
+        auto fromFile = hc::ParseCommandLine(views);
+        if (!fromFile) {
+            std::cerr << "hey-computer: " << file.string() << ": " << fromFile.error() << '\n';
+            return 2;
+        }
+        base = std::move(*fromFile);
+    } else if (configFile) {
+        std::cerr << "hey-computer: cannot read " << file.string() << '\n';
+        return 2;
+    }
+    auto parsed = hc::ParseCommandLine(args, std::move(base));
     if (!parsed) {
         std::cerr << "hey-computer: " << parsed.error() << "\n\n" << hc::Usage();
         return 2;
@@ -84,6 +116,11 @@ int main(int argc, char** argv) {
     spdlog::set_pattern("%^[%l]%$ %v");
     spdlog::set_level(config.verbose ? spdlog::level::debug : spdlog::level::info);
     hc::Transcriber::QuietLogging();
+
+    if (config.listSkills) {
+        std::cout << hc::DescribeSkills(config);
+        return 0;
+    }
 
     if (config.listDevices) {
         auto devices = hc::ListCaptureDevices();
@@ -127,8 +164,11 @@ int main(int argc, char** argv) {
     auto llm = MakeBackend(config);
     if (!llm) return Fail(llm.error());
 
-    hc::SkillSet skills = config.skills ? hc::MakeDefaultSkills(config) : hc::SkillSet{};
+    hc::SkillSet skills = hc::BuildSkills(config);
     hc::Speech& voice = **speech;
+    for (const auto& ack : config.acknowledgements) {
+        if (auto ok = voice.Prepare(ack); !ok) spdlog::warn("preparing '{}': {}", ack, ok.error());
+    }
     if (config.textMode) {
         hc::Assistant{config, **llm, skills, voice, std::nullopt}.RunText(g_stop);
     } else {

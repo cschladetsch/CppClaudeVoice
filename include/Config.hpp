@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace hc {
 
@@ -21,9 +22,9 @@ inline constexpr std::string_view kDefaultSystemPrompt =
     "from speech recognition and may contain transcription errors; infer the most likely meaning. "
     "You cannot act on the computer and have no live data: you cannot open programs, files or websites, set "
     "timers, or look up the current time, date, weather or news. The app handles those requests itself before "
-    "they reach you. If one reaches you anyway, never pretend to have done it or invent live information; say "
-    "briefly that you can't do that, and suggest a phrasing the app understands, such as \"open Notepad\", "
-    "\"what's the weather\", \"set a timer for five minutes\" or \"search for ...\".";
+    "they reach you. If one reaches you anyway, never pretend to have done it or invent live information: say "
+    "briefly that you can't do that. Do not suggest commands, phrasings or settings to try instead, because you "
+    "don't know which ones the app supports; at most, mention that the user can ask \"what can you do\".";
 
 struct Config {
     LlmBackend llm = LlmBackend::DeepSeek;
@@ -44,11 +45,20 @@ struct Config {
     bool serverFallbacks = true;
 
     // Wake word and skills
-    std::string wakeWord = "hey computer";
+    std::vector<std::string> wakeWords{"hey computer"};  // --wake-word, repeatable
     std::string location;            // weather: place name or "lat,lon"; "" = detect from IP
     Units units = Units::Auto;
     std::optional<std::filesystem::path> actionsFile;  // default ~/actions.json
-    bool skills = true;
+    bool skills = true;                                // --no-skills turns them all off
+    std::vector<std::string> onlySkills;               // --skills a,b: only these (empty = all)
+    std::vector<std::string> disabledSkills;           // --disable-skills a,b
+    std::optional<std::filesystem::path> pluginDir;    // default <exe dir>/plugins
+    bool listSkills = false;
+
+    // Reply to a bare wake word, so you know it heard you
+    std::vector<std::string> acknowledgements{"Yes?", "I'm listening.", "Go ahead.", "What's up?",
+                                              "I'm here.", "How can I help?", "Mm-hmm?"};
+    bool chime = true;
 
     // Speech recognition
     std::string wakeModel = "tiny.en";
@@ -78,8 +88,18 @@ struct Config {
 
 std::string Usage();
 
-/// Parses argv[1..]. Does not touch the environment.
-std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_view> args);
+/// Parses argv[1..] on top of base (e.g. what the config file set). A list
+/// option (--wake-word, --skills, --acks, ...) given here replaces base's
+/// list; repeating it within args appends. Does not touch the environment.
+std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_view> args, Config base = {});
+
+/// ~/hey-computer.json (%USERPROFILE%\hey-computer.json on Windows).
+std::filesystem::path DefaultConfigFile();
+
+/// Turns a JSON object of long options into arguments:
+/// {"wake-word": ["hey computer", "ok jarvis"], "location": "Sydney", "follow-up": true, "chime": false}
+/// -> --wake-word "hey computer" --wake-word "ok jarvis" --location Sydney --follow-up --no-chime
+std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_view json);
 
 /// Portable, warning-free getenv.
 std::optional<std::string> GetEnv(const char* name);

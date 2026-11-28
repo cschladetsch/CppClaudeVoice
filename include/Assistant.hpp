@@ -4,7 +4,8 @@
 #include "ChatBackend.hpp"
 #include "Config.hpp"
 #include "Segmenter.hpp"
-#include "Skills.hpp"
+#include "Acknowledger.hpp"
+#include "Skill.hpp"
 #include "Stt.hpp"
 #include "Tts.hpp"
 #include "WakeWord.hpp"
@@ -49,6 +50,8 @@ private:
     void Answer(const std::string& question);
     void Say(std::string_view text);
     void Cue(std::initializer_list<float> hz);
+    /// The wake chime (if on) plus a short spoken "Yes?" so you know it heard.
+    void Acknowledge();
     void Resume(bool followUp);
     /// Speaks anything a skill wants to announce (timers). Returns true if it spoke.
     bool Announce();
@@ -59,7 +62,8 @@ private:
     Speech& speech_;
     std::optional<Ears> ears_;
     Segmenter segmenter_;
-    WakeWordMatcher matcher_;
+    WakePhrases wake_;
+    Acknowledger acks_;
     std::string wakePrompt_;  // whisper initial prompt, e.g. "Hey Computer."
     std::mutex speakMutex_;
 

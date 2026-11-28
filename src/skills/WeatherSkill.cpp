@@ -1,4 +1,4 @@
-#include "Weather.hpp"
+#include "skills/WeatherSkill.hpp"
 
 #include "Actions.hpp"
 #include "Utterance.hpp"
@@ -23,9 +23,13 @@ constexpr std::array<std::string_view, 7> kWeekdayNames{"sunday",   "monday", "t
 constexpr std::array<std::string_view, 7> kWeekdaySpoken{"Sunday",   "Monday", "Tuesday", "Wednesday",
                                                          "Thursday", "Friday", "Saturday"};
 
-bool AnyPhrase(std::string_view s, std::initializer_list<std::string_view> phrases) {
-    return std::ranges::any_of(phrases, [&](std::string_view p) { return HasPhrase(s, p); });
-}
+HC_REGISTER_SKILL({.name = "weather",
+                   .description = "Open-Meteo forecasts: \"what's the weather\", \"will it rain in Paris tomorrow\"",
+                   .priority = 50,
+                   .make = [](const SkillContext& c) {
+                       return std::make_unique<WeatherSkill>(
+                           c.fetch, WeatherOptions{.location = c.config.location, .units = c.config.units});
+                   }});
 
 /// Removes every word-boundary occurrence of phrase from s.
 void ErasePhrase(std::string& s, std::string_view phrase) {

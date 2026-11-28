@@ -5,6 +5,8 @@
 
 #include <expected>
 #include <filesystem>
+#include <map>
+#include <mutex>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -20,6 +22,12 @@ public:
     virtual ~Speech();
     std::expected<void, std::string> Say(std::string_view text);
 
+    /// Renders a short phrase ahead of time so SayPrepared plays it with no
+    /// synthesis delay (the "Yes?" after a bare wake word).
+    std::expected<void, std::string> Prepare(std::string_view phrase);
+    /// Plays a prepared phrase, or falls back to Say.
+    std::expected<void, std::string> SayPrepared(std::string_view phrase);
+
 protected:
     Speech();
     virtual std::expected<void, std::string> Render(const std::string& sentence, const std::filesystem::path& wav) = 0;
@@ -27,6 +35,8 @@ protected:
 
 private:
     std::filesystem::path workDir_;
+    std::mutex preparedMutex_;
+    std::map<std::string, std::filesystem::path, std::less<>> prepared_;
 };
 
 class SilentSpeech final : public Speech {

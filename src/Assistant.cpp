@@ -33,13 +33,14 @@ Assistant::Assistant(const Config& config, ChatBackend& llm, SkillSet& skills, S
       speech_(speech),
       ears_(ears),
       segmenter_(MakeSegmenterConfig(config)),
-      matcher_(config.wakeWord),
-      wakePrompt_(matcher_.Display() + ".") {}
+      wake_(config.wakeWords),
+      acks_(config.acknowledgements),
+      wakePrompt_(wake_.Prompt()) {}
 
 void Assistant::Run(const std::atomic<bool>& stop) {
     if (!ears_) throw std::logic_error("Assistant::Run needs a microphone and transcribers");
     std::cout << std::format("Listening. Say \"{}\" followed by a question or command (Ctrl+C to quit).\n",
-                             matcher_.Display())
+                             wake_.Primary().Display())
               << std::flush;
     auto lastLevelLog = Clock::now();
     while (!stop.load()) {
@@ -54,7 +55,7 @@ void Assistant::Run(const std::atomic<bool>& stop) {
         }
         if (state_ == State::AwaitQuestion && Clock::now() > deadline_ && !segmenter_.InSpeech()) {
             spdlog::info("no question heard, going back to sleep");
-            Cue({660.0f, 440.0f});
+            if (config_.chime) Cue({660.0f, 440.0f});
             Resume(false);
         }
         if (config_.verbose && Clock::now() - lastLevelLog > std::chrono::seconds{5}) {
@@ -75,6 +76,15 @@ void Assistant::RunText(const std::atomic<bool>& stop) {
     });
     std::string line;
     while (!stop.load() && (std::cout << "> " << std::flush, std::getline(std::cin, line)) && !line.empty()) {
+        // Typing the wake phrase works like saying it.
+        if (const auto m = wake_.Find(line)) {
+            if (m->remainder.empty()) {
+                Acknowledge();
+                continue;
+            }
+            Answer(m->remainder);
+            continue;
+        }
         Answer(line);
     }
 }
@@ -91,7 +101,7 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
         spdlog::debug("question ({:.1f}s): '{}'", seconds, *text);
         if (text->empty()) return;  // noise; keep waiting until the deadline
         // People often repeat the wake phrase; strip it.
-        const auto again = matcher_.Find(*text);
+        const auto again = wake_.Find(*text);
         const std::string question = again ? again->remainder : *text;
         if (question.empty()) {
             deadline_ = Clock::now() + config_.commandTimeout;
@@ -109,7 +119,7 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
         return;
     }
     spdlog::debug("heard ({:.1f}s): '{}'", seconds, *heard);
-    const auto match = matcher_.Find(*heard);
+    const auto match = wake_.Find(*heard);
     if (!match) return;
 
     std::string question = match->remainder;
@@ -119,14 +129,14 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
         auto full = ears_->stt.Transcribe(pcm, wakePrompt_);
         if (full) {
             spdlog::debug("full transcript: '{}'", *full);
-            const auto m = matcher_.Find(*full);
+            const auto m = wake_.Find(*full);
             question = m ? m->remainder : *full;
         }
     }
 
     if (question.empty()) {
         std::cout << "[listening...]\n" << std::flush;
-        Cue({440.0f, 660.0f});
+        Acknowledge();
         ears_->mic.Flush();
         segmenter_.Reset();
         state_ = State::AwaitQuestion;
@@ -147,7 +157,7 @@ void Assistant::Answer(const std::string& question) {
     }
     if (config_.skills) {
         if (auto said = skills_.Handle(question)) {
-            std::cout << matcher_.Name() << ": " << *said << '\n' << std::flush;
+            std::cout << wake_.Primary().Name() << ": " << *said << '\n' << std::flush;
             Say(*said);
             Resume(config_.followUp);
             return;
@@ -180,11 +190,20 @@ bool Assistant::Announce() {
     if (!config_.skills) return false;
     const auto lines = skills_.Poll();
     for (const auto& line : lines) {
-        std::cout << '\n' << matcher_.Name() << ": " << line << '\n' << std::flush;
+        std::cout << '\n' << wake_.Primary().Name() << ": " << line << '\n' << std::flush;
         if (ears_) Cue({880.0f, 660.0f, 880.0f});
         Say(line);
     }
     return !lines.empty();
+}
+
+void Assistant::Acknowledge() {
+    if (config_.chime) Cue({440.0f, 660.0f});
+    if (const std::string ack = acks_.Next(); !ack.empty()) {
+        std::cout << wake_.Primary().Name() << ": " << ack << '\n' << std::flush;
+        std::scoped_lock lock{speakMutex_};
+        if (auto ok = speech_.SayPrepared(ack); !ok) spdlog::warn("speech: {}", ok.error());
+    }
 }
 
 void Assistant::Cue(std::initializer_list<float> hz) {
@@ -201,7 +220,7 @@ void Assistant::Resume(bool followUp) {
     if (followUp) {
         state_ = State::AwaitQuestion;
         deadline_ = Clock::now() + config_.commandTimeout;
-        Cue({440.0f, 660.0f});
+        if (config_.chime) Cue({440.0f, 660.0f});
     } else {
         state_ = State::Idle;
     }

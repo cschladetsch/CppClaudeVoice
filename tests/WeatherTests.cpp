@@ -1,4 +1,4 @@
-#include "Weather.hpp"
+#include "skills/WeatherSkill.hpp"
 
 #include <gtest/gtest.h>
 

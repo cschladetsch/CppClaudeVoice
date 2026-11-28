@@ -1,4 +1,4 @@
-#include "CustomActions.hpp"
+#include "skills/CustomActionSkill.hpp"
 
 #include "Config.hpp"
 #include "Process.hpp"
@@ -20,6 +20,13 @@ std::string Substitute(std::string text, std::string_view value) {
     for (std::size_t p; (p = text.find(kCapture)) != std::string::npos;) text.replace(p, kCapture.size(), value);
     return text;
 }
+
+HC_REGISTER_SKILL({.name = "actions",
+                   .description = "your own phrases -> PowerShell, from ~/actions.json",
+                   .priority = 10,
+                   .make = [](const SkillContext& c) {
+                       return std::make_unique<CustomActionSkill>(c.config.actionsFile.value_or(DefaultActionsFile()));
+                   }});
 
 }  // namespace
 

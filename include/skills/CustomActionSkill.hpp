@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Skills.hpp"
+#include "Skill.hpp"
 
 #include <expected>
 #include <filesystem>
@@ -36,7 +36,7 @@ std::filesystem::path DefaultActionsFile();
 /// they live in a file only the user edits; spoken words never become part
 /// of the command line, only of $env:HEY_TEXT. The file is re-read when it
 /// changes, so edits apply without a restart.
-class CustomActionSkill final : public Skill {
+class CustomActionSkill final : public ISkill {
 public:
     explicit CustomActionSkill(std::filesystem::path file) : file_(std::move(file)) { Reload(); }
     std::string_view Name() const override { return "custom"; }

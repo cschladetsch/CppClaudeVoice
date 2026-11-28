@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Config.hpp"
-#include "Skills.hpp"
+#include "Skill.hpp"
 
 #include <expected>
 #include <optional>
@@ -44,7 +44,7 @@ struct WeatherOptions {
 /// Live weather from Open-Meteo (free, no API key). Places are found with
 /// the Open-Meteo geocoding API; with no --location, home is found from the
 /// public IP address (geojs.io, falling back to ipwho.is). Both are cached.
-class WeatherSkill final : public Skill {
+class WeatherSkill final : public ISkill {
 public:
     WeatherSkill(FetchFn fetch, WeatherOptions options) : fetch_(std::move(fetch)), options_(std::move(options)) {}
     std::string_view Name() const override { return "weather"; }

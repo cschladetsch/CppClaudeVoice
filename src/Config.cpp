@@ -8,6 +8,9 @@
 #include <format>
 #include <functional>
 #include <map>
+#include <set>
+#include <nlohmann/json.hpp>
+#include <ranges>
 
 namespace hc {
 
@@ -34,11 +37,19 @@ Anthropic (--llm anthropic; needs ANTHROPIC_API_KEY)
   --no-fallbacks          Do not request server-side refusal fallbacks
 
 Wake word and skills
-  --wake-word PHRASE      One to three words (default "hey computer")
+  --config FILE           Options file (default ~/hey-computer.json; command line wins)
+  --wake-word PHRASE      One to three words (default "hey computer"); repeat for more,
+                          or separate with |: "hey computer|ok jarvis"
   --location PLACE        Weather location: a city or "lat,lon" (default: detect from IP)
   --units UNITS           auto|metric|imperial (default auto: imperial in the US)
   --actions FILE          Custom voice actions (default ~/actions.json)
   --no-skills             Send everything to the LLM (no weather, timers, opening apps...)
+  --skills A,B            Enable only these skills (see --list-skills)
+  --disable-skills A,B    Turn these skills off
+  --plugins DIR           Skill plugin directory (default <exe dir>/plugins)
+  --list-skills           List built-in skills and plugins, then exit
+  --acks "Yes?|Go ahead." Replies to a bare wake word, picked at random ("none" = chime only)
+  --no-chime              No chimes on wake and timeout (spoken replies only)
 
 Speech recognition (whisper.cpp)
   --wake-model NAME       Whisper model for wake-word spotting (default tiny.en)
@@ -82,8 +93,9 @@ std::expected<T, std::string> ParseNumber(std::string_view flag, std::string_vie
 
 }  // namespace
 
-std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_view> args) {
-    Config cfg;
+std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_view> args, Config base) {
+    Config cfg = std::move(base);
+    std::set<const std::vector<std::string>*> touched;  // lists replaced by this parse
 
     using Setter = std::function<std::expected<void, std::string>(std::string_view)>;
     auto number = [](auto& field, std::string_view flag) -> Setter {
@@ -108,6 +120,21 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
             if (!n) return std::unexpected(n.error());
             if (*n <= 0) return std::unexpected(std::format("{} must be positive", flag));
             field = D{*n};
+            return {};
+        };
+    };
+
+    // "a, b,c" -> {"a","b","c"}; appends, so the option can repeat.
+    auto list = [&touched](std::vector<std::string>& field, char sep) -> Setter {
+        return [&field, sep, &touched](std::string_view v) -> std::expected<void, std::string> {
+            if (touched.insert(&field).second) field.clear();
+            for (auto part : v | std::views::split(sep)) {
+                std::string item{part.begin(), part.end()};
+                const auto b = item.find_first_not_of(' ');
+                const auto e = item.find_last_not_of(' ');
+                if (b == std::string::npos) continue;
+                field.push_back(item.substr(b, e - b + 1));
+            }
             return {};
         };
     };
@@ -137,7 +164,24 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--system", text(cfg.systemPrompt)},
         {"--conversation-timeout", count(cfg.conversationTimeout, "--conversation-timeout")},
         {"--wake-model", text(cfg.wakeModel)},
-        {"--wake-word", text(cfg.wakeWord)},
+        {"--wake-word", list(cfg.wakeWords, '|')},
+        {"--skills", list(cfg.onlySkills, ',')},
+        {"--disable-skills", list(cfg.disabledSkills, ',')},
+        {"--acks",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             if (v == "none") {
+                 cfg.acknowledgements.clear();
+                 touched.insert(&cfg.acknowledgements);
+                 return {};
+             }
+             return list(cfg.acknowledgements, '|')(v);
+         }},
+        {"--config", [](std::string_view) -> std::expected<void, std::string> { return {}; }},  // read by main
+        {"--plugins",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             cfg.pluginDir = std::filesystem::path{std::string{v}};
+             return {};
+         }},
         {"--location", text(cfg.location)},
         {"--units",
          [&](std::string_view v) -> std::expected<void, std::string> {
@@ -180,9 +224,12 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
          }},
     };
     bool noSkills = false;
+    bool noChime = false;
     const std::map<std::string_view, bool*> flags{
         {"--no-fallbacks", nullptr},  // handled below (inverted)
         {"--no-skills", &noSkills},
+        {"--list-skills", &cfg.listSkills},
+        {"--no-chime", &noChime},
         {"--follow-up", &cfg.followUp},
         {"--think", &cfg.think},
         {"--list-devices", &cfg.listDevices},
@@ -217,13 +264,66 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         if (auto r = s->second(value); !r) return std::unexpected(r.error());
     }
 
-    cfg.skills = !noSkills;
-    if (auto why = ValidateWakeWord(cfg.wakeWord); !why.empty()) return std::unexpected("--wake-word: " + why);
+    if (noSkills) cfg.skills = false;
+    if (noChime) cfg.chime = false;
+    if (cfg.wakeWords.empty()) return std::unexpected("--wake-word: need at least one wake phrase");
+    for (const auto& w : cfg.wakeWords) {
+        if (auto why = ValidateWakeWord(w); !why.empty()) return std::unexpected(std::format("--wake-word '{}': {}", w, why));
+    }
     if (cfg.maxTokens <= 0) return std::unexpected("--max-tokens must be positive");
     if (cfg.threads < 0) return std::unexpected("--threads must be >= 0");
     if (cfg.ollamaContext <= 0) return std::unexpected("--ollama-ctx must be positive");
     while (cfg.ollamaUrl.ends_with('/')) cfg.ollamaUrl.pop_back();
     return cfg;
+}
+
+std::filesystem::path DefaultConfigFile() {
+#if defined(_WIN32)
+    auto home = GetEnv("USERPROFILE");
+#else
+    auto home = GetEnv("HOME");
+#endif
+    return std::filesystem::path{home.value_or(".")} / "hey-computer.json";
+}
+
+std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_view text) {
+    const auto j = nlohmann::json::parse(text, nullptr, false, /*ignore_comments=*/true);
+    if (j.is_discarded() || !j.is_object()) return std::unexpected("expected a JSON object of options");
+    std::vector<std::string> out;
+    auto scalar = [](const nlohmann::json& v) -> std::optional<std::string> {
+        if (v.is_string()) return v.get<std::string>();
+        if (v.is_number_integer()) return std::to_string(v.get<long long>());
+        if (v.is_number()) return std::format("{}", v.get<double>());
+        return std::nullopt;
+    };
+    for (const auto& [key, value] : j.items()) {
+        if (key.starts_with('_')) continue;  // comments
+        const std::string flag = "--" + key;
+        if (value.is_boolean()) {
+            // Options that default on are turned off with --no-<key>; the rest default off.
+            const bool defaultsOn = key == "chime" || key == "skills" || key == "fallbacks";
+            if (value.get<bool>()) {
+                if (!defaultsOn) out.push_back(flag);
+            } else if (defaultsOn) {
+                out.push_back("--no-" + key);
+            }
+        } else if (value.is_array()) {
+            if (value.empty() && key == "acks") {
+                out.insert(out.end(), {flag, "none"});
+            }
+            for (const auto& item : value) {
+                auto s = scalar(item);
+                if (!s) return std::unexpected(std::format("'{}': list items must be strings or numbers", key));
+                // Join with the option's own separator so one entry stays one entry.
+                out.insert(out.end(), {flag, *s});
+            }
+        } else if (auto s = scalar(value)) {
+            out.insert(out.end(), {flag, *s});
+        } else {
+            return std::unexpected(std::format("'{}': unsupported value", key));
+        }
+    }
+    return out;
 }
 
 std::optional<std::string> GetEnv(const char* name) {

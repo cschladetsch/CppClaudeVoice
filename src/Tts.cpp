@@ -74,6 +74,27 @@ std::vector<std::string> SplitSentences(std::string_view text) {
     return sentences;
 }
 
+std::expected<void, std::string> Speech::Prepare(std::string_view phrase) {
+    std::scoped_lock lock{preparedMutex_};
+    if (prepared_.contains(phrase)) return {};
+    const auto wav = workDir_ / std::format("prepared{}.wav", prepared_.size());
+    if (auto ok = Render(SpeakableText(phrase), wav); !ok) return ok;
+    std::error_code ec;
+    if (!std::filesystem::exists(wav, ec)) return {};  // silent engine: nothing to play
+    prepared_.emplace(std::string{phrase}, wav);
+    return {};
+}
+
+std::expected<void, std::string> Speech::SayPrepared(std::string_view phrase) {
+    std::filesystem::path wav;
+    {
+        std::scoped_lock lock{preparedMutex_};
+        if (auto it = prepared_.find(phrase); it != prepared_.end()) wav = it->second;
+    }
+    if (wav.empty()) return Say(phrase);
+    return speaker::PlayFile(wav);
+}
+
 std::expected<void, std::string> Speech::Say(std::string_view text) {
     const auto sentences = SplitSentences(SpeakableText(text));
     if (sentences.empty()) return {};

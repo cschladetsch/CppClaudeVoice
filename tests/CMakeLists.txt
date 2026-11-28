@@ -4,6 +4,7 @@ include(GoogleTest)
 
 add_executable(hc_tests
     ActionsTests.cpp
+    AcknowledgerTests.cpp
     AudioTests.cpp
     AnthropicTests.cpp
     ConfigTests.cpp
@@ -11,13 +12,18 @@ add_executable(hc_tests
     HttpTests.cpp
     ModelsTests.cpp
     OllamaTests.cpp
+    PluginTests.cpp
     ProcessTests.cpp
     SegmenterTests.cpp
     SkillsTests.cpp
     SttTests.cpp
     TtsTests.cpp
+    VolumeTests.cpp
     WakeWordTests.cpp
     WeatherTests.cpp
 )
-target_link_libraries(hc_tests PRIVATE hc_core GTest::gtest_main)
+target_link_libraries(hc_tests PRIVATE hc_core hc_skills GTest::gtest_main)
+# The plugin test loads the sample plugin that the build puts in bin/plugins.
+add_dependencies(hc_tests dice)
+target_compile_definitions(hc_tests PRIVATE HC_TEST_PLUGIN="$<TARGET_FILE:dice>")
 gtest_discover_tests(hc_tests DISCOVERY_TIMEOUT 60)

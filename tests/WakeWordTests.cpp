@@ -122,3 +122,28 @@ TEST(ResetCommand, Recognised) {
     EXPECT_FALSE(hc::IsResetCommand("What's new?"));
     EXPECT_FALSE(hc::IsResetCommand(""));
 }
+
+TEST(WakeWord, SoundAlikeForAnyPhrase) {
+    EXPECT_EQ(hc::SoundKey("computer"), hc::SoundKey("komputer"));
+    EXPECT_EQ(hc::SoundKey("jarvis"), hc::SoundKey("jervis"));
+    WakeWordMatcher friday{"hey friday"};  // no hand-made aliases for this one
+    EXPECT_TRUE(friday.Find("hey fryday what's up"));
+    EXPECT_TRUE(friday.Find("hey, fri day."));
+    EXPECT_FALSE(friday.Find("hey thursday"));
+    WakeWordMatcher athena{"ok athena"};
+    EXPECT_TRUE(athena.Find("okay a thena, set a timer"));
+    EXPECT_FALSE(athena.Find("ok anthem"));
+}
+
+TEST(WakePhrases, SeveralPhrasesEarliestWins) {
+    hc::WakePhrases phrases{{"hey computer", "ok jarvis"}};
+    EXPECT_EQ(phrases.Prompt(), "Hey Computer. Ok Jarvis.");
+    auto m = phrases.Find("ok jarvis, tell hey computer to wait");
+    ASSERT_TRUE(m);
+    EXPECT_EQ(m->remainder, "tell hey computer to wait");
+    m = phrases.Find("hey computer what time is it");
+    ASSERT_TRUE(m);
+    EXPECT_EQ(m->remainder, "what time is it");
+    EXPECT_FALSE(phrases.Find("hello there"));
+    EXPECT_EQ(phrases.Primary().Name(), "Computer");
+}

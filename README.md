@@ -1,11 +1,12 @@
 # CppComputerVoice
 
 An always-on, Alexa-style voice assistant in C++23. Say **"Hey Computer"**
-(configurable with `--wake-word`), then ask a question or give a command:
+(or any wake phrases you choose), then ask a question or give a command:
 *"what's the weather"*, *"set a timer for ten minutes"*, *"open Explorer"*,
 or anything else. Built-in skills answer live requests themselves (time,
-date, weather from Open-Meteo, timers and reminders, opening apps, folders
-and websites, web search) and your own phrases in `~/actions.json` run
+date, weather from Open-Meteo, timers and reminders, volume, opening apps,
+folders and websites, web search), skills are pluggable (one file each, or a
+DLL through a C ABI), and your own phrases in `~/actions.json` run
 PowerShell commands you write. Everything else goes to the LLM. By default
 everything runs locally with free, open models: answers come from DeepSeek on
 your own Ollama server, the same setup CppLocalLlmCodeAssist uses.
@@ -17,7 +18,7 @@ flowchart LR
     VAD -->|utterance| Wake["whisper tiny.en<br/>first 2.5 s"]
     Wake -->|"'Hey Computer …'"| STT["whisper base.en<br/>full utterance"]
     Wake -->|"bare 'Hey Computer'"| Chime["chime, wait for question"] --> STT
-    STT -->|text| Skills{"SkillSet<br/>actions.json, help, timers,<br/>clock, weather, open"}
+    STT -->|text| Skills{"SkillSet<br/>actions.json, help, timer, clock,<br/>weather, volume, plugins, open"}
     Skills -->|handled| TTS
     Skills -->|no skill matched| LLM{"--llm"}
     LLM -->|"deepseek (default)"| Ollama["Ollama /api/chat<br/>deepseek-r1:8b"]
@@ -33,7 +34,8 @@ flowchart LR
 | Audio I/O | [miniaudio](https://miniaud.io) 0.11.26 | Single file, WASAPI/CoreAudio/ALSA/Pulse, resamples to 16 kHz for us |
 | Voice activity | `Segmenter` (in-tree) | Adaptive-noise-floor energy gate with pre-roll and hangover; cheap enough to run forever |
 | Wake word | whisper.cpp `tiny.en` + fuzzy matcher | No training or vendor keys; tolerant of "hey compuer", "hey compute her", "heycomputer" |
-| Skills | `SkillSet` (in-tree) pattern rules | Local models have no tool calling; rules are instant, predictable and testable |
+| Skills | `ISkill` + self-registering built-ins + C-ABI plugins | Local models have no tool calling; rules are instant, predictable and testable |
+| Volume | Windows Core Audio `IAudioEndpointVolume` (pactl / osascript elsewhere) | The real master volume of the default output device |
 | Weather | [Open-Meteo](https://open-meteo.com) forecast + geocoding, location from geojs.io / ipwho.is | Free, no API key or sign-up |
 | Speech to text | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) v1.9.6, `base.en` | Accurate, fully local, CPU or GPU |
 | LLM (default) | DeepSeek `deepseek-r1:8b` via [Ollama](https://ollama.com) `/api/chat`, reasoning off | Local and free; same server and model naming as CppLocalLlmCodeAssist |
@@ -83,7 +85,7 @@ stateDiagram-v2
     [*] --> Idle
     Idle --> Idle: utterance without wake phrase
     Idle --> Answering: "Hey Computer" + question
-    Idle --> AwaitQuestion: bare "Hey Computer" (rising chime)
+    Idle --> AwaitQuestion: bare "Hey Computer" (chime + "Yes?")
     Idle --> Idle: timer fires (announced)
     AwaitQuestion --> Answering: next utterance
     AwaitQuestion --> Idle: command timeout (falling chime)
@@ -167,13 +169,23 @@ classDiagram
         +Find(transcript) optional~Match~
     }
     class SkillSet {
+        +Add(skill, priority)
         +Handle(request) optional~string~
         +Poll() announcements
     }
-    class Skill {
+    class ISkill {
         <<interface>>
+        +Name()
         +Handle(request)
         +Poll()
+    }
+    class SkillRegistry {
+        +Add(SkillInfo)$
+        +All()$
+    }
+    class PluginSkill {
+        HeyPlugin* api
+        void* instance
     }
     class ModelManager {
         +EnsureWhisper(name)
@@ -191,15 +203,18 @@ classDiagram
     Assistant --> Microphone
     Assistant --> Segmenter
     Assistant --> Transcriber : wake + stt
-    Assistant --> WakeWordMatcher
+    Assistant --> WakeWordMatcher : WakePhrases
     Assistant --> SkillSet
-    SkillSet o-- Skill
-    Skill <|.. CustomActionSkill
-    Skill <|.. HelpSkill
-    Skill <|.. TimerSkill
-    Skill <|.. ClockSkill
-    Skill <|.. WeatherSkill
-    Skill <|.. OpenSkill
+    SkillSet o-- ISkill
+    SkillRegistry ..> ISkill : factories
+    ISkill <|.. CustomActionSkill
+    ISkill <|.. HelpSkill
+    ISkill <|.. TimerSkill
+    ISkill <|.. ClockSkill
+    ISkill <|.. WeatherSkill
+    ISkill <|.. VolumeSkill
+    ISkill <|.. OpenSkill
+    ISkill <|.. PluginSkill
     ModelManager ..> Transcriber : model paths
     ModelManager ..> PiperSpeech : voice + binary
 ```
@@ -208,9 +223,12 @@ classDiagram
 
 ```mermaid
 flowchart TB
-    exe["hey-computer<br/>(bin/)"] --> core
-    tests["hc_tests<br/>(bin/)"] --> core
+    exe["hey-computer<br/>(bin/)"] --> skills
+    tests["hc_tests<br/>(bin/)"] --> skills
     tests --> gtest["GTest::gtest_main"]
+    tests -.->|loads| dice["dice plugin<br/>(bin/plugins/)"]
+    exe -.->|loads at startup| dice
+    skills["hc_skills<br/>OBJECT library<br/>src/skills/*.cpp"] --> core
     core["hc_core<br/>static library"] --> ms["ModelStore::ModelStore"]
     core --> whisper["whisper + ggml"]
     core --> ma["hc_miniaudio"]
@@ -293,7 +311,11 @@ Useful options (`hey-computer --help` for all):
 
 | Option | Effect |
 |---|---|
-| `--wake-word "ok jarvis"` | Any one to three words; the last word(s) are matched fuzzily |
+| `--wake-word "ok jarvis"` | Any one to three words, matched by sound; repeat (or use `\|`) for several |
+| `--acks "Yes?\|Go ahead."`, `--no-chime` | What a bare wake word answers with (`none` = chime only) |
+| `--skills timer,clock`, `--disable-skills open`, `--list-skills` | Choose skills |
+| `--plugins DIR` | Plugin directory (default `bin/plugins`) |
+| `--config FILE` | Options file (default `~/hey-computer.json`) |
 | `--location "Sydney"` / `--location "-33.87,151.21"` | Weather home (default: from your IP address) |
 | `--units metric\|imperial` | Weather units (default: imperial in the US, metric elsewhere) |
 | `--actions FILE` | Custom actions file (default `~/actions.json`) |
@@ -311,11 +333,39 @@ Useful options (`hey-computer --help` for all):
 | `--ollama-url http://host:11434` | Use Ollama on another machine |
 | `-v` | Debug logs: transcripts, noise floor, whisper output |
 
+### Settings file: `~/hey-computer.json`
+
+Everything above can live in `~/hey-computer.json` (`%USERPROFILE%\hey-computer.json`
+on Windows, or `--config FILE`), so you don't retype it. Keys are the long
+options without the dashes, lists repeat the option, and the command line
+wins. Start from [`hey-computer.example.json`](hey-computer.example.json):
+
+```json
+{
+  "wake-word": ["hey computer", "ok jarvis"],
+  "acks": ["Yes?", "I'm listening.", "Go ahead.", "What's up?"],
+  "chime": true,
+  "location": "Sydney",
+  "disable-skills": ["open"]
+}
+```
+
+### Wake phrases
+
+Any one to three words work: a greeting ("hey", "hi", "ok", ...) and a name.
+Whisper mishears names, so the name is matched by *sound*: each word is
+reduced to a rough consonant skeleton ("computer", "compuer" and "come pewter"
+all become `kmptr`), compared with an edit distance, and allowed to span up
+to three words. That works for any name you pick ("hey friday" matches "hey
+fry day"), not only ones with hand-made alias lists. A bare wake phrase is
+answered with a random, never-repeated "Yes?", "I'm listening.", "Go
+ahead."... rendered ahead of time, so there is no synthesis delay.
+
 ## Skills: things it does itself
 
-Every request is offered to the skills first, in this order; the first one
-that recognises it answers, and only what none of them claims reaches the
-LLM. The model is also told it cannot act or see live data, so it says so
+Every request is offered to the skills first, in priority order
+(`--list-skills` shows it); the first one that recognises it answers, and
+only what none of them claims reaches the LLM. The model is also told it cannot act or see live data, so it says so
 instead of pretending ("Opening File Explorer now" while nothing happens).
 
 ```mermaid
@@ -324,11 +374,14 @@ flowchart TD
     R -->|yes| Reset["clear history"]
     R -->|no| C{"~/actions.json phrase?"}
     C -->|yes| PS["powershell -Command (your command)<br/>spoken {text} in $env:HEY_TEXT"]
-    C -->|no| H{"help / timer / clock / weather?"}
+    C -->|no| H{"help / timer / clock /<br/>weather / volume?"}
     H -->|timer| T["TimerSkill<br/>announces when due"]
     H -->|clock| K["local time and date"]
     H -->|weather| W["geocode place or IP location<br/>-> Open-Meteo forecast"]
-    H -->|no| O{"open / launch / go to /<br/>search for ...?"}
+    H -->|volume| V["IAudioEndpointVolume<br/>default output device"]
+    H -->|no| P{"plugin claims it?<br/>(bin/plugins/*.dll)"}
+    P -->|yes| PR["plugin's reply"]
+    P -->|no| O{"open / launch / go to /<br/>search for ...?"}
     O -->|allowlisted| L["CreateProcessW, no shell<br/>explorer.exe, notepad.exe, https URL"]
     O -->|unknown thing| Sorry["Sorry, I don't know how to open X"]
     O -->|no| LLM["DeepSeek or Anthropic"]
@@ -340,12 +393,76 @@ flowchart TD
 | Timers and reminders | "set a timer for 10 minutes", "a 90 second timer", "remind me in 20 minutes to check the oven", "how much time is left", "cancel the timer" |
 | Clock | "what time is it", "what's the date", "what day is it" |
 | Weather | "what's the weather", "will it rain tomorrow", "weather in Paris on Friday", "how cold is it outside", "do I need an umbrella" |
+| Volume | "set the volume to 3" (out of 10), "volume 40 percent", "louder", "turn it down a lot", "mute", "unmute", "what's the volume" |
+| Dice (sample plugin) | "roll a die", "roll two dice", "flip a coin" |
 | Open | "open Explorer", "open my downloads folder", "start Notepad", "open calculator", "open task manager", "go to YouTube", "open example dot com" |
 | Web search | "search for C++ coroutines", "look up the Mariana Trench" |
 
 Built-in actions come from a fixed allowlist and are launched without a
 shell; the only spoken text that can reach a command line is a URL-encoded
 search query or a validated domain name.
+
+### Adding a skill
+
+**Built in.** Add one file under `src/skills/` (and its header under
+`include/skills/`). It implements `ISkill` and registers itself; nothing else
+needs editing, and CMake picks up new files on the next configure:
+
+```cpp
+// src/skills/JokeSkill.cpp
+#include "Skill.hpp"
+#include "Utterance.hpp"
+
+namespace hc {
+namespace {
+
+class JokeSkill final : public ISkill {
+public:
+    std::string_view Name() const override { return "joke"; }
+    std::optional<std::string> Handle(std::string_view request) override {
+        if (NormalizeRequest(request) != "tell me a dad joke") return std::nullopt;
+        return "I'm reading a book on anti-gravity. It's impossible to put down.";
+    }
+};
+
+HC_REGISTER_SKILL({.name = "joke",
+                   .description = "\"tell me a dad joke\"",
+                   .priority = 45,
+                   .make = [](const SkillContext&) { return std::make_unique<JokeSkill>(); }});
+
+}  // namespace
+}  // namespace hc
+```
+
+`SkillContext` hands a skill the `Config`, an HTTP fetcher and a clock, all
+of which the tests replace with fakes. Skills are compiled into an OBJECT
+library (`hc_skills`) that links straight into each executable, so the
+linker can't drop a registration that nothing references.
+
+**As a plugin.** Build a DLL / `.so` / `.dylib` against the C header
+[`include/HeyPlugin.h`](include/HeyPlugin.h) and drop it in `bin/plugins`
+(or `--plugins DIR`). Only plain C types cross the boundary (strings are
+borrowed, replies go back through a callback), so plugins can be written in
+C, C++ with any compiler, Rust or Zig, and don't need to match the app's
+runtime. [`plugins/dice/dice.c`](plugins/dice/dice.c) is a complete example
+in about 90 lines of C; `hc_add_plugin()` in `plugins/CMakeLists.txt` builds
+more.
+
+```mermaid
+sequenceDiagram
+    participant H as hey-computer
+    participant D as dice.dll
+    H->>D: LoadLibrary / dlopen
+    H->>D: hey_plugin_entry()
+    D-->>H: const HeyPlugin* (abi_version, name, priority, callbacks)
+    H->>D: create(&host)  (log callback, config JSON)
+    D-->>H: instance
+    loop each request no earlier skill claimed
+        H->>D: handle(instance, "roll two dice", emit, ctx)
+        D-->>H: emit(ctx, "You rolled a 3 and a 5, 8 in total.") and return 1
+    end
+    H->>D: destroy(instance), then FreeLibrary
+```
 
 ### Your own actions: `~/actions.json`
 
@@ -466,30 +583,36 @@ the model's adaptive default, and assistant turns are stored verbatim
 
 ```
 include/          all headers (hc_core's public include directory)
+  HeyPlugin.h     C ABI for skill plugins
+  skills/         one header per built-in skill
 src/
-  main.cpp        wiring, signal handling
-  Assistant.cpp   Idle → AwaitQuestion → Answer state machine, timer announcements
-  Skills.cpp      SkillSet, help, clock, timers and reminders, duration parsing
-  Weather.cpp     Open-Meteo forecast + geocoding, IP location
-  Actions.cpp     allowlisted open/launch/search router
-  CustomActions.cpp  ~/actions.json phrases -> PowerShell
-  Utterance.cpp   text normalisation shared by the skills
+  main.cpp        wiring, options file, signal handling
+  Assistant.cpp   Idle → AwaitQuestion → Answer state machine, wake replies, timer announcements
+  Skill.cpp       ISkill registry, SkillSet, enable/disable
+  Plugins.cpp     loads plugin DLLs / shared objects
+  skills/         one file per built-in skill, each self-registering:
+                  CustomActionSkill (actions.json), Help, Timer, Clock, Weather, Volume, Open
+  Actions.cpp     allowlisted open/launch/search router used by OpenSkill
+  Volume.cpp      master volume: Core Audio on Windows, pactl/osascript elsewhere
+  Acknowledger.cpp  random, never-repeating "Yes?" replies
+  Utterance.cpp   text normalisation and spoken-number parsing shared by the skills
+  WakeWord.cpp    wake phrases: sound-alike matching, several phrases, reset-command detection
   Segmenter.cpp   energy VAD
-  WakeWord.cpp    configurable fuzzy wake-phrase matcher, reset-command detection
   Stt.cpp         whisper.cpp wrapper
   Ollama.cpp      DeepSeek via Ollama /api/chat (default)
   Anthropic.cpp      Anthropic Messages API client (--llm anthropic)
-  Tts.cpp         Speech base (sentence pipelining), Piper and espeak-ng engines
+  Tts.cpp         Speech base (sentence pipelining, prepared phrases), Piper and espeak-ng
   Audio.cpp       miniaudio capture queue, playback, chimes
   Models.cpp      downloads on top of CppLmmModelStore
   Http*.cpp       WinHTTP / libcurl transports
   Process.cpp     spawn without a shell (CreateProcessW / posix_spawnp)
-  Config.cpp      CLI parsing
-tests/            GoogleTest suites, one file per component (137 tests, all offline):
-                  WakeWord, Skills (clock, timers, durations), Weather (fake network),
-                  Actions, CustomActions, Segmenter, Ollama and Anthropic, Tts, Audio,
-                  Models, Http, Process, Config, Stt
-actions.example.json  sample ~/actions.json
+  Config.cpp      CLI and options-file parsing
+plugins/          sample C plugin (dice) and hc_add_plugin()
+tests/            GoogleTest suites, one file per component (151 tests, all offline),
+                  including the plugin loader against the real dice plugin
+docs/             demo GIF
+actions.example.json     sample ~/actions.json
+hey-computer.example.json  sample ~/hey-computer.json
 b.ps1 bt.ps1 r.ps1  build / build+test / build+run
 ```
 

@@ -1,4 +1,4 @@
-#include "CustomActions.hpp"
+#include "skills/CustomActionSkill.hpp"
 
 #include "TestUtil.hpp"
 

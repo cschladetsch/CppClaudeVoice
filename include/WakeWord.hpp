@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace hc {
@@ -25,6 +26,8 @@ public:
     explicit WakeWordMatcher(std::string_view phrase = kDefaultWakeWord);
 
     [[nodiscard]] std::optional<Match> Find(std::string_view transcript) const;
+    /// Like Find, plus where in the transcript the phrase starts.
+    [[nodiscard]] std::optional<std::pair<std::size_t, Match>> FindAt(std::string_view transcript) const;
 
     /// True if a (normalized, possibly run-together) word sounds like the name.
     [[nodiscard]] bool SoundsLikeName(std::string_view normalizedWord) const;
@@ -39,9 +42,31 @@ private:
     std::string greeting_;  // normalized; empty for a one-word phrase
     std::string name_;      // normalized, words joined: "computer"
     std::vector<std::string> aliases_;
+    std::string nameKey_;
     std::string display_;
     std::string displayName_;
 };
+
+/// Several wake phrases at once ("hey computer", "ok jarvis"). The earliest
+/// one in the transcript wins.
+class WakePhrases {
+public:
+    explicit WakePhrases(const std::vector<std::string>& phrases);
+    [[nodiscard]] std::optional<WakeWordMatcher::Match> Find(std::string_view transcript) const;
+    /// The first phrase, for messages and the reply label.
+    [[nodiscard]] const WakeWordMatcher& Primary() const { return matchers_.front(); }
+    /// "Hey Computer. Ok Jarvis." - the whisper initial prompt.
+    [[nodiscard]] std::string Prompt() const;
+
+private:
+    std::vector<WakeWordMatcher> matchers_;
+};
+
+/// A rough phonetic key: c/k/q/ck -> k, ph/v -> f, z -> s, vowels after the
+/// first letter dropped, doubles collapsed. "computer", "compuer" and
+/// "come pewter" all give "kmptr"-like keys, so any wake phrase gets
+/// sound-alike matching, not only those with hand-made alias lists.
+std::string SoundKey(std::string_view normalizedWord);
 
 /// Empty if usable, else why not.
 std::string ValidateWakeWord(std::string_view phrase);

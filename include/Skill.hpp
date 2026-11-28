@@ -1,0 +1,105 @@
+#pragma once
+
+#include <chrono>
+#include <ctime>
+#include <expected>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace hc {
+
+struct Config;
+
+/// Something the assistant answers or does itself, before (and instead of)
+/// asking the LLM: the time, the weather, timers, volume, opening things.
+/// Local models such as deepseek-r1 have no tool calling, so requests are
+/// matched by each skill's own rules, Alexa style, and only what no skill
+/// claims goes to the model.
+///
+/// A built-in skill is one .cpp under src/skills/ that registers itself with
+/// HC_REGISTER_SKILL. Out-of-tree skills are DLLs/shared objects speaking the
+/// C ABI in HeyPlugin.h (see Plugins.hpp).
+class ISkill {
+public:
+    virtual ~ISkill() = default;
+    [[nodiscard]] virtual std::string_view Name() const = 0;
+    /// nullopt: not for this skill. Otherwise the sentence to speak.
+    [[nodiscard]] virtual std::optional<std::string> Handle(std::string_view request) = 0;
+    /// Things to announce now without being asked (a timer going off).
+    /// Called from the listening loop, possibly on another thread.
+    [[nodiscard]] virtual std::vector<std::string> Poll() { return {}; }
+};
+
+/// Text fetcher used by skills that need the network (swapped out in tests).
+using FetchFn = std::function<std::expected<std::string, std::string>(const std::string& url)>;
+FetchFn DefaultFetch();
+
+/// Wall clock plus local-time conversion (both swapped out in tests).
+struct ClockSource {
+    std::function<std::chrono::system_clock::time_point()> now;
+    std::function<std::tm(std::chrono::system_clock::time_point)> local;
+    static ClockSource System();
+};
+
+/// What a skill factory gets to build its skill from.
+struct SkillContext {
+    const Config& config;
+    FetchFn fetch;
+    ClockSource clock;
+};
+
+/// Built-in skill kinds, populated by HC_REGISTER_SKILL at static-init time.
+struct SkillInfo {
+    std::string name;         // used by --skills / --disable-skills
+    std::string description;  // shown by --list-skills
+    int priority = 50;        // lower runs first
+    std::function<std::unique_ptr<ISkill>(const SkillContext&)> make;
+};
+
+class SkillRegistry {
+public:
+    static bool Add(SkillInfo info);
+    /// Sorted by priority, then name.
+    [[nodiscard]] static std::vector<const SkillInfo*> All();
+    [[nodiscard]] static const SkillInfo* Find(std::string_view name);
+};
+
+#define HC_SKILL_CONCAT2(a, b) a##b
+#define HC_SKILL_CONCAT(a, b) HC_SKILL_CONCAT2(a, b)
+/// In a skill's .cpp: HC_REGISTER_SKILL({.name = "timer", .description = ..., .priority = 30, .make = ...});
+#define HC_REGISTER_SKILL(...) \
+    [[maybe_unused]] static const bool HC_SKILL_CONCAT(hcSkillRegistered_, __LINE__) = ::hc::SkillRegistry::Add(__VA_ARGS__)
+
+/// The skills of one session, asked in priority order.
+class SkillSet {
+public:
+    void Add(std::unique_ptr<ISkill> skill, int priority);
+    /// First skill that claims the request answers it.
+    [[nodiscard]] std::optional<std::string> Handle(std::string_view request);
+    [[nodiscard]] std::vector<std::string> Poll();
+    [[nodiscard]] std::size_t Size() const { return skills_.size(); }
+    [[nodiscard]] std::vector<std::string> Names() const;
+
+private:
+    struct Entry {
+        int priority;
+        std::unique_ptr<ISkill> skill;
+    };
+    std::vector<Entry> skills_;
+};
+
+/// Is a skill enabled by --skills / --disable-skills / --no-skills?
+bool SkillEnabled(const Config& config, std::string_view name);
+
+/// Every enabled built-in skill, plus the plugins in config.pluginDir (or
+/// the default plugin directory).
+SkillSet BuildSkills(const Config& config, FetchFn fetch = DefaultFetch(), ClockSource clock = ClockSource::System());
+
+/// For --list-skills: built-ins and plugins, with priority and on/off.
+std::string DescribeSkills(const Config& config);
+
+}  // namespace hc
