@@ -67,7 +67,7 @@ result when it is ready, through `ISkill::Poll`.
 | 56 | `display` | "set the brightness to 40", "brighter", "dim the screen", "dark mode", "extend the displays", "second screen only", "night light on" (opens its settings) | |
 | 60 | `volume` | "set the volume to 3", "volume 40 percent", "louder", "mute", "unmute", "what's the volume" | |
 | 61 | `spotify` | "play some jazz", "play my Discover Weekly", "play So What by Miles Davis", "play the album Kind of Blue" | `spotify.*` ([accounts](accounts.md)) |
-| 62 | `media` | "play", "pause", "next song", "previous track", "what's playing" | |
+| 62 | `media` | "play", "pause", "stop playing music", "turn the music off", "next song", "previous track", "what's playing" | |
 | 63 | `read` | "read this" (the selected text), "read this page" (the article in your browser) | |
 | 64 | `clipboard` | "read my clipboard", "summarise my clipboard" | |
 | 70 | `dice` (plugin) | "roll a die", "roll two dice", "flip a coin" | |

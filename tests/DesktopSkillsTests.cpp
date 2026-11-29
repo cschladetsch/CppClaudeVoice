@@ -58,6 +58,28 @@ TEST(MediaSkill, Keys) {
     EXPECT_EQ(desktop->Calls(), (Strings{"media:playpause", "media:playpause", "media:next", "media:previous"}));
 }
 
+TEST(MediaSkill, NaturalPlayAndPause) {
+    auto desktop = std::make_shared<FakeDesktop>();
+    hc::MediaSkill skill{desktop};
+    for (auto s : {"Stop playing music.", "stop playing", "stop the music", "stop music", "pause the video",
+                   "pause this song", "pause it", "hold the music for a moment", "pause spotify", "resume",
+                   "start playing music", "keep playing", "play some music", "turn the music off",
+                   "turn off the music", "switch the music back on", "please pause the music",
+                   "can you stop the song", "stop playing the music now", "pause the music on spotify",
+                   "unpause", "play it again later"}) {
+        const bool expected = std::string_view{s} != "play it again later";
+        EXPECT_EQ(skill.Handle(s).has_value(), expected) << s;
+    }
+    // Not about the music: left for the barge-in, other skills or the LLM.
+    for (auto s : {"stop", "stop it", "stop that", "start", "continue", "play the beatles", "stop the timer",
+                   "turn off the computer", "turn off the lights", "stop focus", "keep going", "pause for thought",
+                   "play chess with me", "turn the volume off", "start that"}) {
+        EXPECT_EQ(skill.Handle(s), std::nullopt) << s;
+    }
+    // "play that again" is previous, not play.
+    EXPECT_EQ(skill.Handle("play that again"), "Going back.");
+}
+
 TEST(MediaSkill, WhatsPlaying) {
     auto desktop = std::make_shared<FakeDesktop>();
     hc::MediaSkill skill{desktop};

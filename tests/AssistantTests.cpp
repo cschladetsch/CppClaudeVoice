@@ -4,6 +4,8 @@
 
 #include "Assistant.hpp"
 #include "BargeIn.hpp"
+#include "FakeDesktop.hpp"
+#include "skills/MediaSkill.hpp"
 
 #include <gtest/gtest.h>
 
@@ -350,6 +352,18 @@ TEST(Refine, SkippedWhenASkillUnderstandsTheWordsAsHeard) {
     r.script.Say("hey computer turn it down", milliseconds{1500}).Pause(milliseconds{3000});
     EXPECT_TRUE(r.Run().empty());
     EXPECT_EQ(calls, 0);
+}
+
+// "Stop playing music." went to the LLM, which said it can't control media.
+TEST(Refine, StopPlayingMusicReachesTheMediaSkill) {
+    Rig r;
+    r.config.skills = true;
+    auto desktop = std::make_shared<hc::test::FakeDesktop>();
+    r.skills.Add(std::make_unique<hc::MediaSkill>(desktop), 62);
+    r.refine = [](std::string_view) -> std::optional<std::string> { return std::nullopt; };
+    r.script.Say("hey computer stop playing music", milliseconds{2000}).Pause(milliseconds{3000});
+    EXPECT_TRUE(r.Run().empty());  // the LLM was never asked
+    EXPECT_EQ(desktop->Calls(), std::vector<std::string>{"media:playpause"});
 }
 
 TEST(Refine, NothingBetterKeepsWhatWasHeard) {

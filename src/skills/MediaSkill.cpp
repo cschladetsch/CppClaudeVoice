@@ -7,26 +7,96 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
+#include <string>
+#include <vector>
 
 namespace hc {
 namespace {
 
 HC_REGISTER_SKILL({.name = "media",
-                   .description = "play, pause, next, previous, \"what's playing\"",
+                   .description = "play, pause, \"stop the music\", next, previous, \"what's playing\"",
                    .priority = 62,
                    .make = [](const SkillContext&) { return std::make_unique<MediaSkill>(SystemDesktop()); }});
 
+bool In(std::string_view w, std::initializer_list<std::string_view> set) { return OneOf(w, set); }
+
+/// Play or pause, said any natural way: a verb, then optionally "playing",
+/// then what to act on ("the music", "this song", "it", "spotify"), then
+/// optionally "for a moment". "Stop playing music", "pause the video",
+/// "turn the music off" and "resume" all match; "play despacito" and a bare
+/// "stop" (the barge-in word) don't. The media key toggles, so play and
+/// pause are one intent.
 bool IsPlayPause(std::string_view n) {
-    return OneOf(n, {"play", "pause", "resume", "unpause", "play music", "pause music", "resume music", "play the music",
-                     "pause the music", "resume the music", "pause the song", "pause this", "pause it", "play it",
-                     "resume playing", "resume playback", "pause playback", "keep playing", "continue playing",
-                     "start the music", "stop the music", "stop music", "pause the video", "play the video",
-                     "pause video", "play video", "stop the song", "stop playing", "hold the music"});
+    std::string s{n};
+    // "turn the music off" -> "turn off the music".
+    for (std::string_view verb : {"turn ", "switch "}) {
+        for (std::string_view end : {" back on", " off", " on"}) {
+            if (s.starts_with(verb) && s.ends_with(end) && s.size() > verb.size() + end.size()) {
+                const std::string middle = s.substr(verb.size(), s.size() - verb.size() - end.size());
+                s = std::string{verb} + std::string{end.substr(end.rfind(' ') + 1)} + " " + middle;
+                break;
+            }
+        }
+    }
+    const std::vector<std::string> w = SplitWords(s);
+    if (w.empty()) return false;
+
+    std::size_t i = 0;
+    bool barePrefersMedia = false;  // "play", "pause": fine on their own
+    bool needsMediaWord = false;    // "stop it" is the barge-in, "stop the music" isn't
+    const auto two = w.size() >= 2 ? w[0] + " " + w[1] : std::string{};
+    if (In(w[0], {"play", "pause", "resume", "unpause"})) {
+        barePrefersMedia = true;
+        i = 1;
+    } else if (In(two, {"turn off", "turn on", "switch off", "switch on", "put on", "start up"})) {
+        needsMediaWord = true;
+        i = 2;
+    } else if (In(w[0], {"stop", "hold", "halt", "freeze", "kill", "cut", "continue", "keep", "start"})) {
+        needsMediaWord = true;
+        i = 1;
+    } else {
+        return false;
+    }
+    if (i == w.size()) return barePrefersMedia;
+
+    bool media = false;
+    if (In(w[i], {"playing", "playback"})) {
+        media = true;
+        ++i;
+    }
+    if (i < w.size() && In(w[i], {"the", "this", "that", "my", "some", "our", "your"})) {
+        ++i;
+        if (i == w.size()) return false;  // "play the"
+        if (!In(w[i], {"music", "song", "songs", "track", "tune", "tunes", "video", "audio", "podcast", "playback",
+                       "media", "album", "playlist", "spotify", "youtube", "radio"})) {
+            return false;  // "play the beatles"
+        }
+        media = true;
+        ++i;
+    } else if (i < w.size() && In(w[i], {"music", "song", "songs", "track", "tune", "tunes", "video", "audio",
+                                         "podcast", "media", "spotify", "youtube", "radio"})) {
+        media = true;
+        ++i;
+    } else if (i < w.size() && In(w[i], {"it", "this", "that"})) {
+        if (needsMediaWord && !media) return false;  // "stop it", "start that"
+        ++i;
+    }
+    if (i + 1 < w.size() && w[i] == "on" && In(w[i + 1], {"spotify", "youtube"})) i += 2;
+    if (i + 2 < w.size() && w[i] == "for" && In(w[i + 1], {"a", "one"}) &&
+        In(w[i + 2], {"moment", "second", "sec", "bit", "minute", "while"})) {
+        i += 3;
+    } else if (i + 1 < w.size() && w[i] == "a" && In(w[i + 1], {"moment", "second", "sec", "bit"})) {
+        i += 2;
+    }
+    if (i < w.size() && In(w[i], {"again", "now"})) ++i;
+    if (i != w.size()) return false;  // something else was asked for
+    return media || barePrefersMedia;
 }
 
 bool IsNext(std::string_view n) {
     return OneOf(n, {"next", "next song", "next track", "skip", "skip this", "skip song", "skip this song",
-                     "skip the song", "skip track", "skip this track", "play the next song", "play next",
+                     "skip the song", "skip track", "skip this track", "play the next song", "play next", "skip to the next song",
+                     "go to the next song", "next video",
                      "next one", "skip it", "skip ahead"});
 }
 
@@ -87,15 +157,16 @@ std::optional<std::string> MediaSkill::Handle(std::string_view request) {
     const std::string n = NormalizeRequest(request);
     std::optional<Desktop::MediaKey> key;
     std::string reply;
-    if (IsPlayPause(n)) {
-        key = Desktop::MediaKey::PlayPause;
-        reply = "";  // the music starting or stopping says it all
-    } else if (IsNext(n)) {
+    // Next and previous first: "play that again" is previous, not play.
+    if (IsNext(n)) {
         key = Desktop::MediaKey::Next;
         reply = "Skipping.";
     } else if (IsPrevious(n)) {
         key = Desktop::MediaKey::Previous;
         reply = "Going back.";
+    } else if (IsPlayPause(n)) {
+        key = Desktop::MediaKey::PlayPause;
+        reply = "";  // the music starting or stopping says it all
     }
     if (key) {
         if (auto ok = desktop_->PressMediaKey(*key); !ok) {
