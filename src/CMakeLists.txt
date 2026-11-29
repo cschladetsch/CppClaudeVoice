@@ -33,6 +33,8 @@ add_library(hc_core STATIC
     Process.cpp
     Refiner.cpp
     Segmenter.cpp
+    SpokenText.cpp
+    OAuth.cpp
     Skill.cpp
     Stt.cpp
     Tts.cpp
@@ -45,7 +47,7 @@ if(WIN32)
     target_sources(hc_core PRIVATE HttpWinHttp.cpp DesktopWin.cpp)
     # msdmo/dmoguids/wmcodecdspuuid/strmiids/uuid: the Voice Capture DSP (echo cancellation)
     target_link_libraries(hc_core PUBLIC winhttp shell32 ole32 msdmo dmoguids wmcodecdspuuid strmiids uuid powrprof
-        gdiplus iphlpapi ws2_32)  # gdiplus/iphlpapi/ws2_32: screenshots and local addresses (DesktopWin.cpp)
+        gdiplus iphlpapi ws2_32 dxva2 advapi32)  # DesktopWin.cpp: screenshots, local addresses, monitor brightness, registry
     target_compile_definitions(hc_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
 else()
     target_sources(hc_core PRIVATE HttpCurl.cpp)

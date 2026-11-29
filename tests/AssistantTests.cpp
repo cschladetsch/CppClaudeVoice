@@ -359,4 +359,39 @@ TEST(Refine, NothingBetterKeepsWhatWasHeard) {
     EXPECT_EQ(r.Run(), std::vector<std::string>{"tell me a joke"});
 }
 
+/// Answers anything about the weather, and remembers what it was asked.
+struct WeatherEcho final : hc::ISkill {
+    std::vector<std::string>* asked;
+    explicit WeatherEcho(std::vector<std::string>* a) : asked(a) {}
+    std::string_view Name() const override { return "weather"; }
+    std::optional<std::string> Handle(std::string_view request) override {
+        if (std::string{request}.find("weather") == std::string::npos) return std::nullopt;
+        asked->emplace_back(request);
+        return std::string{"Sunny."};
+    }
+};
+
+TEST(FollowUps, AndTomorrowAsksTheSameSkillAgain) {
+    Rig r;
+    r.config.skills = true;
+    std::vector<std::string> asked;
+    r.skills.Add(std::make_unique<WeatherEcho>(&asked), 10);
+    r.script.Say("hey computer what's the weather in melbourne", milliseconds{2000}).Pause(milliseconds{3000});
+    r.script.Say("hey computer and tomorrow", milliseconds{1500}).Pause(milliseconds{3000});
+    r.script.Say("hey computer tell me a joke", milliseconds{1500}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"tell me a joke"});
+    EXPECT_EQ(asked, (std::vector<std::string>{"what's the weather in melbourne", "what's the weather in melbourne tomorrow"}));
+}
+
+TEST(Routines, GoodMorningRunsEachStep) {
+    Rig r;
+    r.config.skills = true;
+    r.config.settings["routines.good morning"] = "what's the weather|what's the weather tomorrow|sing a song";
+    std::vector<std::string> asked;
+    r.skills.Add(std::make_unique<WeatherEcho>(&asked), 10);
+    r.script.Say("hey computer good morning", milliseconds{1500}).Pause(milliseconds{3000});
+    EXPECT_TRUE(r.Run().empty());
+    EXPECT_EQ(asked, (std::vector<std::string>{"what's the weather", "what's the weather tomorrow"}));
+}
+
 }  // namespace

@@ -38,6 +38,13 @@ public:
 protected:
     Speech();
     virtual std::expected<void, std::string> Render(const std::string& sentence, const std::filesystem::path& wav) = 0;
+    /// Renders in a voice for another language ("fr"); false from CanSpeak
+    /// means the fallback text is said in the usual voice instead.
+    [[nodiscard]] virtual bool CanSpeak(std::string_view /*lang*/) const { return false; }
+    virtual std::expected<void, std::string> RenderIn(std::string_view /*lang*/, const std::string& sentence,
+                                                      const std::filesystem::path& wav) {
+        return Render(sentence, wav);
+    }
     [[nodiscard]] const std::filesystem::path& WorkDir() const { return workDir_; }
 
 private:
@@ -58,6 +65,23 @@ std::expected<std::unique_ptr<Speech>, std::string> MakeSpeech(const Config& con
 /// its sample rate, the way a record played slow sounds deeper. It also
 /// changes the pace by the same factor.
 std::expected<void, std::string> ScaleWavPitch(const std::filesystem::path& wav, double factor);
+
+/// Replies can mark words to be said in another language's voice:
+/// "Thank you in French is [[fr:merci|mair-see]]." The part after '|' is
+/// said in the usual voice when there's no voice for that language.
+struct VoicePart {
+    std::string lang;      // "" = the usual voice
+    std::string text;
+    std::string fallback;  // romanised / sounded out; may be empty
+};
+std::vector<VoicePart> SplitVoices(std::string_view text);
+/// For the console: "merci (mair-see)".
+std::string DisplayText(std::string_view text);
+/// Marks text for a language's voice: VoiceMark("ja", "ありがとう", "arigatou").
+std::string VoiceMark(std::string_view lang, std::string_view text, std::string_view fallback);
+/// Piper voice for a language code ("fr" -> "fr_FR-siwis-medium"), from
+/// "voices" in hey-computer.json or the defaults; "" if none.
+std::string ForeignVoice(const Config& config, std::string_view lang);
 
 /// Strips markdown and symbols a TTS engine would read out literally.
 std::string SpeakableText(std::string_view text);

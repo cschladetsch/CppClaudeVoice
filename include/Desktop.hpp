@@ -79,6 +79,38 @@ public:
     virtual std::expected<std::vector<Disk>, std::string> Disks() = 0;
     /// This machine's addresses on the local network (IPv4 first).
     virtual std::expected<std::vector<std::string>, std::string> LocalAddresses() = 0;
+
+    // Opening things and reading what's in front
+    /// Opens a URI or file with its default handler ("spotify:search:jazz",
+    /// "ms-settings:nightlight", a folder).
+    virtual std::expected<void, std::string> OpenUri(std::string_view uri) = 0;
+    /// Copies the selection in the window in front (Ctrl+C) and returns it;
+    /// "" if nothing was selected.
+    virtual std::expected<std::string, std::string> SelectedText() = 0;
+    /// The address of the page in the browser in front (an error if the
+    /// window in front isn't a browser).
+    virtual std::expected<std::string, std::string> BrowserUrl() = 0;
+
+    // Display
+    /// 0..100, of the first monitor that reports one.
+    virtual std::expected<int, std::string> Brightness() = 0;
+    /// Every monitor that supports it (DDC/CI, or a laptop panel).
+    virtual std::expected<void, std::string> SetBrightness(int percent) = 0;
+    virtual std::expected<void, std::string> SetDarkMode(bool dark) = 0;
+    enum class Projection { PcScreenOnly, Duplicate, Extend, SecondScreenOnly };
+    virtual std::expected<void, std::string> Project(Projection mode) = 0;
+    /// Stops (or allows again) pop-up notifications from apps.
+    virtual std::expected<void, std::string> SetNotificationsPaused(bool paused) = 0;
+
+    // Network
+    struct Wifi {
+        bool present = false;  // has a Wi-Fi adapter
+        bool on = false;       // radio on
+        std::string ssid;      // "" when not connected
+        int signal = -1;       // percent, -1 unknown
+    };
+    virtual std::expected<Wifi, std::string> WifiStatus() = 0;
+    virtual std::expected<void, std::string> SetWifi(bool on) = 0;
 };
 
 /// The real desktop of this machine (shared by all skills).

@@ -63,6 +63,9 @@ public:
 private:
     enum class State { Idle, AwaitQuestion, Continue };
 
+    /// A routine's replies joined up, or nullopt if request isn't a routine.
+    std::optional<std::string> RunRoutine(const std::string& request);
+
     void OnUtterance(std::span<const float> pcm);
     void Answer(const std::string& question);
     void Say(std::string_view text);
@@ -97,6 +100,19 @@ private:
     std::string pendingQuestion_;  // and what it was heard as
     std::optional<BargeInListener::Heard> bargedIn_;  // set when the last Say was interrupted
     RefineFn refine_;
+    std::string lastSkillRequest_;  // what a skill last answered, for "and tomorrow?"
+    Clock::time_point lastSkillAt_{};
 };
+
+/// "and tomorrow?" after "what's the weather in Melbourne" ->
+/// "what's the weather in melbourne tomorrow"; "what about in Paris?" swaps
+/// the place. nullopt if followUp doesn't read as a follow-up ("and ...",
+/// "what about ...", "how about ...").
+std::optional<std::string> MergeFollowUp(std::string_view previous, std::string_view followUp);
+
+/// The requests a routine phrase stands for ("good morning" -> the time,
+/// the weather, today's calendar, the news), from "routines" in
+/// hey-computer.json or the defaults; empty if it isn't a routine.
+std::vector<std::string> RoutineSteps(const Config& config, std::string_view request);
 
 }  // namespace hc

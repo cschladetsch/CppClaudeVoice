@@ -173,7 +173,36 @@ TEST(Config, FileOptionsThenCommandLine) {
     EXPECT_EQ(final->location, "Sydney");
 
     EXPECT_FALSE(hc::ConfigFileArgs("[1,2]"));
-    EXPECT_FALSE(hc::ConfigFileArgs(R"({"location": {"x": 1}})"));
+    EXPECT_FALSE(hc::ConfigFileArgs(R"({"location": null})"));
+}
+
+TEST(Config, SkillSettingsFromObjects) {
+    auto fileArgs = hc::ConfigFileArgs(R"({
+        "home-assistant": {"url": "http://ha.local:8123", "token": "abc"},
+        "routines": {"good morning": ["what time is it", "what's the news"]},
+        "focus": {"minutes": 50, "mute": false, "_note": "skipped"}
+    })");
+    ASSERT_TRUE(fileArgs) << fileArgs.error();
+    const std::vector<std::string_view> views(fileArgs->begin(), fileArgs->end());
+    auto c = hc::ParseCommandLine(views);
+    ASSERT_TRUE(c) << c.error();
+    EXPECT_EQ(hc::Setting(*c, "home-assistant.url"), "http://ha.local:8123");
+    EXPECT_EQ(hc::Setting(*c, "home-assistant.missing", "dflt"), "dflt");
+    EXPECT_EQ(hc::SettingList(*c, "routines.good morning"),
+              (std::vector<std::string>{"what time is it", "what's the news"}));
+    EXPECT_EQ(hc::SettingInt(*c, "focus.minutes", 25), 50);
+    EXPECT_FALSE(hc::SettingFlag(*c, "focus.mute", true));
+    EXPECT_TRUE(hc::Setting(*c, "focus._note").empty());
+    const auto routines = hc::SettingsUnder(*c, "routines");
+    ASSERT_EQ(routines.size(), 1u);
+    EXPECT_EQ(routines[0].first, "good morning");
+
+    const std::array<std::string_view, 2> cli{"--set", "focus.minutes=15"};
+    auto final = hc::ParseCommandLine(cli, *c);
+    ASSERT_TRUE(final);
+    EXPECT_EQ(hc::SettingInt(*final, "focus.minutes", 25), 15);
+    const std::array<std::string_view, 2> bad{"--set", "novalue"};
+    EXPECT_FALSE(hc::ParseCommandLine(bad));
 }
 
 TEST(Config, Personas) {

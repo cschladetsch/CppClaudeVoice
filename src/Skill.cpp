@@ -73,6 +73,12 @@ FetchFn DefaultFetch() {
     return [](const std::string& url) { return HttpGetText(url, std::chrono::seconds{8}); };
 }
 
+WebFn DefaultWeb() {
+    return [](const WebRequest& r) {
+        return HttpRequest(r.method, r.url, r.headers, r.body, std::chrono::seconds{10});
+    };
+}
+
 ClockSource ClockSource::System() {
     return ClockSource{
         .now = [] { return std::chrono::system_clock::now(); },

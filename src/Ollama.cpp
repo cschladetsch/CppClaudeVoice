@@ -28,6 +28,7 @@ json OllamaClient::BuildRequest() const {
         {"messages", std::move(messages)},
         {"stream", false},
         {"options", {{"num_ctx", options_.numCtx}}},
+        {"keep_alive", "30m"},  // stay loaded between questions: reloading takes seconds
     };
     if (sendThink_) body["think"] = options_.think;
     return body;
@@ -141,6 +142,7 @@ std::expected<std::string, std::string> OllamaAskOnce(const OllamaOptions& optio
               {"messages", std::move(messages)},
               {"stream", false},
               {"options", {{"num_ctx", options.numCtx}}},
+              {"keep_alive", "30m"},
               {"think", false}};
 
     const std::array<Header, 1> headers{{{"content-type", "application/json"}}};

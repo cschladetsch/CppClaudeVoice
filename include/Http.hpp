@@ -26,6 +26,13 @@ using BodySink = std::function<bool(std::span<const char>)>;
 /// (bytes received, total bytes or 0 if unknown)
 using ProgressFn = std::function<void(std::uint64_t, std::uint64_t)>;
 
+/// Blocking request with any method (GET, POST, PUT, DELETE, ...) and
+/// optional body. Transport errors are returned as unexpected; HTTP error
+/// statuses are a successful HttpResponse with status >= 400.
+std::expected<HttpResponse, std::string> HttpRequest(std::string_view method, std::string_view url,
+                                                     std::span<const Header> headers, std::string_view body,
+                                                     std::chrono::seconds timeout);
+
 /// Blocking HTTPS POST. Transport errors are returned as unexpected; HTTP
 /// error statuses are a successful HttpResponse with status >= 400.
 std::expected<HttpResponse, std::string> HttpPost(std::string_view url,

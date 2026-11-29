@@ -4,6 +4,7 @@
 #include "WakeWord.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cstdlib>
 #include <format>
@@ -104,6 +105,12 @@ Text to speech
   --voice-pitch X         Pitch, 0.7 to 1.3 (default 0.94: a little lower; 1 = natural)
   --piper-exe PATH        Use this piper binary instead of downloading one
   --espeak-voice NAME     espeak-ng voice (default en-us+f3, female)
+
+Skill settings and accounts
+  --set KEY=VALUE         A skill setting, e.g. --set focus.minutes=50 (the same as
+                          "focus": {"minutes": 50} in hey-computer.json)
+  --login SERVICE         spotify|google: sign in once in the browser and print the
+                          refresh token to put in hey-computer.json, then exit
 
 Other
   --model-home DIR        Model store root (sets DEEPSEEK_MODEL_HOME for ModelStore)
@@ -308,6 +315,23 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
              return {};
          }},
         {"--espeak-voice", text(cfg.espeakVoice)},
+        {"--set",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             const auto eq = v.find('=');
+             if (eq == std::string_view::npos || eq == 0) {
+                 return std::unexpected(std::format("--set: expected KEY=VALUE, got '{}'", v));
+             }
+             cfg.settings[std::string{v.substr(0, eq)}] = std::string{v.substr(eq + 1)};
+             return {};
+         }},
+        {"--login",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             if (v != "spotify" && v != "google") {
+                 return std::unexpected(std::format("--login: unknown service '{}' (spotify or google)", v));
+             }
+             cfg.login = v;
+             return {};
+         }},
         {"--model-home",
          [&](std::string_view v) -> std::expected<void, std::string> {
              cfg.modelHome = std::filesystem::path{v};
@@ -403,6 +427,36 @@ std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_
         if (v.is_number()) return std::format("{}", v.get<double>());
         return std::nullopt;
     };
+    // {"spotify": {"client-id": "x"}} -> --set spotify.client-id=x; lists join with '|'.
+    std::function<std::expected<void, std::string>(const std::string&, const nlohmann::json&)> flatten =
+        [&](const std::string& prefix, const nlohmann::json& obj) -> std::expected<void, std::string> {
+        for (const auto& [sub, v] : obj.items()) {
+            if (sub.starts_with('_')) continue;
+            const std::string key = prefix + "." + sub;
+            std::string text;
+            if (v.is_object()) {
+                if (auto ok = flatten(key, v); !ok) return ok;
+                continue;
+            }
+            if (v.is_boolean()) {
+                text = v.get<bool>() ? "true" : "false";
+            } else if (v.is_array()) {
+                for (const auto& item : v) {
+                    auto s = scalar(item);
+                    if (!s) return std::unexpected(std::format("'{}': list items must be strings or numbers", key));
+                    text += (text.empty() ? "" : "|") + *s;
+                }
+            } else if (auto s = scalar(v)) {
+                text = *s;
+            } else if (v.is_null()) {
+                continue;
+            } else {
+                return std::unexpected(std::format("'{}': unsupported value", key));
+            }
+            out.insert(out.end(), {"--set", key + "=" + text});
+        }
+        return {};
+    };
     for (const auto& [key, value] : j.items()) {
         if (key.starts_with('_')) continue;  // comments
         const std::string flag = "--" + key;
@@ -424,11 +478,54 @@ std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_
                 // Join with the option's own separator so one entry stays one entry.
                 out.insert(out.end(), {flag, *s});
             }
+        } else if (value.is_object()) {
+            if (auto ok = flatten(key, value); !ok) return std::unexpected(ok.error());
         } else if (auto s = scalar(value)) {
             out.insert(out.end(), {flag, *s});
         } else {
             return std::unexpected(std::format("'{}': unsupported value", key));
         }
+    }
+    return out;
+}
+
+std::string Setting(const Config& config, std::string_view key, std::string_view fallback) {
+    const auto it = config.settings.find(key);
+    return it == config.settings.end() || it->second.empty() ? std::string{fallback} : it->second;
+}
+
+std::vector<std::string> SettingList(const Config& config, std::string_view key) {
+    std::vector<std::string> out;
+    const std::string v = Setting(config, key);
+    for (auto part : v | std::views::split('|')) {
+        std::string item{part.begin(), part.end()};
+        const auto b = item.find_first_not_of(' ');
+        if (b == std::string::npos) continue;
+        out.push_back(item.substr(b, item.find_last_not_of(' ') - b + 1));
+    }
+    return out;
+}
+
+bool SettingFlag(const Config& config, std::string_view key, bool fallback) {
+    std::string v = Setting(config, key);
+    std::ranges::transform(v, v.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (v == "true" || v == "on" || v == "yes" || v == "1") return true;
+    if (v == "false" || v == "off" || v == "no" || v == "0") return false;
+    return fallback;
+}
+
+int SettingInt(const Config& config, std::string_view key, int fallback) {
+    const std::string v = Setting(config, key);
+    int n = 0;
+    auto [p, ec] = std::from_chars(v.data(), v.data() + v.size(), n);
+    return v.empty() || ec != std::errc{} || p != v.data() + v.size() ? fallback : n;
+}
+
+std::vector<std::pair<std::string, std::string>> SettingsUnder(const Config& config, std::string_view prefix) {
+    std::vector<std::pair<std::string, std::string>> out;
+    const std::string p = std::string{prefix} + ".";
+    for (const auto& [k, v] : config.settings) {
+        if (k.starts_with(p) && k.size() > p.size()) out.emplace_back(k.substr(p.size()), v);
     }
     return out;
 }

@@ -12,6 +12,7 @@
 #include <condition_variable>
 #include <deque>
 #include <format>
+#include <map>
 #include <fstream>
 #include <mutex>
 #include <optional>
@@ -50,6 +51,71 @@ std::string SpeakableText(std::string_view text) {
         }
     }
     return out;
+}
+
+std::vector<VoicePart> SplitVoices(std::string_view text) {
+    std::vector<VoicePart> parts;
+    auto plain = [&](std::string_view t) {
+        if (t.empty()) return;
+        if (!parts.empty() && parts.back().lang.empty()) parts.back().text += t;
+        else parts.push_back({.lang = {}, .text = std::string{t}, .fallback = {}});
+    };
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        const auto open = text.find("[[", pos);
+        const auto colon = open == std::string_view::npos ? open : text.find(':', open);
+        const auto close = open == std::string_view::npos ? open : text.find("]]", open);
+        if (open == std::string_view::npos || close == std::string_view::npos || colon == std::string_view::npos ||
+            colon > close || colon - open - 2 > 8) {
+            plain(text.substr(pos));
+            break;
+        }
+        plain(text.substr(pos, open - pos));
+        const std::string_view body = text.substr(colon + 1, close - colon - 1);
+        const auto bar = body.find('|');
+        parts.push_back({.lang = std::string{text.substr(open + 2, colon - open - 2)},
+                         .text = std::string{body.substr(0, bar)},
+                         .fallback = bar == std::string_view::npos ? std::string{} : std::string{body.substr(bar + 1)}});
+        pos = close + 2;
+    }
+    return parts;
+}
+
+std::string DisplayText(std::string_view text) {
+    std::string out;
+    for (const auto& p : SplitVoices(text)) {
+        out += p.text;
+        if (!p.lang.empty() && !p.fallback.empty() && p.fallback != p.text) out += " (" + p.fallback + ")";
+    }
+    return out;
+}
+
+std::string VoiceMark(std::string_view lang, std::string_view text, std::string_view fallback) {
+    auto clean = [](std::string_view t) {
+        std::string s{t};
+        for (char& c : s) {
+            if (c == '[' || c == ']' || c == '|') c = ' ';
+        }
+        return s;
+    };
+    return std::format("[[{}:{}|{}]]", lang, clean(text), clean(fallback));
+}
+
+std::string ForeignVoice(const Config& config, std::string_view lang) {
+    if (auto v = Setting(config, std::format("voices.{}", lang)); !v.empty()) return v == "none" ? std::string{} : v;
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 20> kVoices{{
+        {"fr", "fr_FR-siwis-medium"},       {"de", "de_DE-kerstin-medium"},   {"es", "es_ES-sharvard-medium"},
+        {"it", "it_IT-paola-medium"},       {"pt", "pt_BR-faber-medium"},     {"nl", "nl_NL-mls-medium"},
+        {"ru", "ru_RU-irina-medium"},       {"zh", "zh_CN-huayan-medium"},    {"pl", "pl_PL-gosia-medium"},
+        {"sv", "sv_SE-nst-medium"},         {"tr", "tr_TR-dfki-medium"},      {"uk", "uk_UA-ukrainian_tts-medium"},
+        {"el", "el_GR-rapunzelina-low"},    {"vi", "vi_VN-vais1000-medium"},  {"ar", "ar_JO-kareem-medium"},
+        {"da", "da_DK-talesyntese-medium"}, {"fi", "fi_FI-harri-medium"},     {"no", "no_NO-talesyntese-medium"},
+        {"cs", "cs_CZ-jirka-medium"},       {"ca", "ca_ES-upc_ona-medium"},
+    }};
+    for (const auto& [code, voice] : kVoices) {
+        if (code == lang) return std::string{voice};
+    }
+    return {};
 }
 
 std::vector<std::string> SplitSentences(std::string_view text) {
@@ -100,7 +166,22 @@ std::expected<void, std::string> Speech::SayPrepared(std::string_view phrase) {
 
 std::expected<void, std::string> Speech::Say(std::string_view text) {
     interrupted_ = false;
-    const auto sentences = SplitSentences(SpeakableText(text));
+    struct Line {
+        std::string lang;  // "" = usual voice
+        std::string text;
+        std::string fallback;
+    };
+    std::vector<Line> sentences;
+    for (const auto& part : SplitVoices(text)) {
+        if (!part.lang.empty() && CanSpeak(part.lang)) {
+            sentences.push_back({part.lang, part.text, part.fallback});
+            continue;
+        }
+        const std::string said = part.lang.empty() ? part.text : (part.fallback.empty() ? part.text : part.fallback);
+        auto split = SplitSentences(SpeakableText(said));
+        // A short plain piece ("is") joins the line before it rather than standing alone.
+        for (auto& s : split) sentences.push_back({{}, std::move(s), {}});
+    }
     if (sentences.empty()) return {};
 
     struct Rendered {
@@ -115,7 +196,14 @@ std::expected<void, std::string> Speech::Say(std::string_view text) {
     std::jthread producer([&](std::stop_token stop) {
         for (std::size_t i = 0; i < sentences.size() && !stop.stop_requested(); ++i) {
             Rendered r{.wav = WorkDir() / std::format("s{}.wav", i), .error = std::nullopt};
-            if (auto ok = Render(sentences[i], r.wav); !ok) r.error = ok.error();
+            const Line& line = sentences[i];
+            if (line.lang.empty()) {
+                if (auto ok = Render(line.text, r.wav); !ok) r.error = ok.error();
+            } else if (auto ok = RenderIn(line.lang, line.text, r.wav); !ok) {
+                spdlog::warn("tts: no {} voice ({}); saying it in the usual voice", line.lang, ok.error());
+                const std::string backup = SpeakableText(line.fallback.empty() ? line.text : line.fallback);
+                if (auto again = Render(backup, r.wav); !again) r.error = again.error();
+            }
             {
                 std::scoped_lock lock{mutex};
                 ready.push_back(std::move(r));
@@ -166,34 +254,66 @@ std::expected<void, std::string> WriteText(const fs::path& file, const std::stri
 
 class PiperSpeech final : public Speech {
 public:
-    PiperSpeech(fs::path exe, ModelManager::PiperVoice voice, double speed, double pitch, bool verbose)
-        : exe_(std::move(exe)), voice_(std::move(voice)), speed_(speed), pitch_(pitch), verbose_(verbose) {}
+    PiperSpeech(fs::path exe, ModelManager::PiperVoice voice, double speed, double pitch, bool verbose,
+                ModelManager* models, const Config* config)
+        : exe_(std::move(exe)), voice_(std::move(voice)), speed_(speed), pitch_(pitch), verbose_(verbose),
+          models_(models), config_(config) {}
 
 protected:
     std::expected<void, std::string> Render(const std::string& sentence, const fs::path& wav) override {
+        return RenderWith(voice_, pitch_, sentence, wav);
+    }
+
+    bool CanSpeak(std::string_view lang) const override {
+        return models_ && config_ && !ForeignVoice(*config_, lang).empty();
+    }
+
+    std::expected<void, std::string> RenderIn(std::string_view lang, const std::string& sentence,
+                                              const fs::path& wav) override {
+        const std::string name = config_ ? ForeignVoice(*config_, lang) : std::string{};
+        if (name.empty() || !models_) return std::unexpected(std::format("no voice for {}", lang));
+        std::unique_lock lock{foreignMutex_};
+        auto it = foreign_.find(name);
+        if (it == foreign_.end()) {
+            spdlog::info("tts: fetching the {} voice {} (first time only)", lang, name);
+            auto voice = models_->EnsurePiperVoice(name);
+            if (!voice) return std::unexpected(voice.error());
+            it = foreign_.emplace(name, std::move(*voice)).first;
+        }
+        const ModelManager::PiperVoice voice = it->second;
+        lock.unlock();
+        return RenderWith(voice, 1.0, sentence, wav);  // its own natural pitch
+    }
+
+private:
+    std::expected<void, std::string> RenderWith(const ModelManager::PiperVoice& voice, double pitch,
+                                                const std::string& sentence, const fs::path& wav) {
         fs::path txt = wav;
         txt.replace_extension(".txt");
         if (auto ok = WriteText(txt, sentence); !ok) return ok;
         // length_scale > 1 is slower. The pitch shift slows it too, so leave that part out.
-        const double lengthScale = pitch_ / speed_;
-        const std::array<std::string, 9> argv{exe_.string(),          "--model",       voice_.model.string(),
-                                              "--config",             voice_.config.string(), "--output_file",
+        const double lengthScale = pitch / speed_;
+        const std::array<std::string, 9> argv{exe_.string(),          "--model",       voice.model.string(),
+                                              "--config",             voice.config.string(), "--output_file",
                                               wav.string(),           "--length_scale", std::format("{:.3f}", lengthScale)};
         auto rc = RunProcess(argv, {.stdinFile = txt, .quiet = !verbose_});
         std::error_code ec;
         fs::remove(txt, ec);
         if (!rc) return std::unexpected(rc.error());
         if (*rc != 0) return std::unexpected(std::format("piper exited with {}", *rc));
-        if (pitch_ != 1.0) return ScaleWavPitch(wav, pitch_);
+        if (pitch != 1.0) return ScaleWavPitch(wav, pitch);
         return {};
     }
 
-private:
     fs::path exe_;
     ModelManager::PiperVoice voice_;
     double speed_;
     double pitch_;
     bool verbose_;
+    ModelManager* models_;
+    const Config* config_;
+    std::mutex foreignMutex_;
+    std::map<std::string, ModelManager::PiperVoice, std::less<>> foreign_;
 };
 
 class EspeakSpeech final : public Speech {
@@ -202,10 +322,21 @@ public:
 
 protected:
     std::expected<void, std::string> Render(const std::string& sentence, const fs::path& wav) override {
+        return RenderWith(voice_, sentence, wav);
+    }
+    bool CanSpeak(std::string_view) const override { return true; }  // espeak-ng knows most languages
+    std::expected<void, std::string> RenderIn(std::string_view lang, const std::string& sentence,
+                                              const fs::path& wav) override {
+        return RenderWith(std::string{lang}, sentence, wav);
+    }
+
+private:
+    std::expected<void, std::string> RenderWith(const std::string& voice, const std::string& sentence,
+                                                const fs::path& wav) {
         fs::path txt = wav;
         txt.replace_extension(".txt");
         if (auto ok = WriteText(txt, sentence); !ok) return ok;
-        const std::array<std::string, 7> argv{"espeak-ng", "-v", voice_, "-w", wav.string(), "-f", txt.string()};
+        const std::array<std::string, 7> argv{"espeak-ng", "-v", voice, "-w", wav.string(), "-f", txt.string()};
         auto rc = RunProcess(argv, {.stdinFile = std::nullopt, .quiet = !verbose_});
         std::error_code ec;
         fs::remove(txt, ec);
@@ -214,7 +345,6 @@ protected:
         return {};
     }
 
-private:
     std::string voice_;
     bool verbose_;
 };
@@ -279,7 +409,7 @@ std::expected<std::unique_ptr<Speech>, std::string> MakeSpeech(const Config& con
             spdlog::info("tts: piper {} with voice {} (speed {}, pitch {})", exe.string(), config.piperVoice,
                          config.voiceSpeed, config.voicePitch);
             return std::make_unique<PiperSpeech>(std::move(exe), std::move(*voice), config.voiceSpeed,
-                                                 config.voicePitch, config.verbose);
+                                                 config.voicePitch, config.verbose, &models, &config);
         }
     }
     return std::unexpected("unknown TTS engine");

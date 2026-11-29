@@ -1,11 +1,17 @@
 #include "Refiner.hpp"
 
+#include "Http.hpp"
 #include "Ollama.hpp"
+
+#include <nlohmann/json.hpp>
 
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
 #include <cctype>
+#include <array>
+#include <format>
+#include <thread>
 #include <vector>
 
 namespace hc {
@@ -143,6 +149,25 @@ std::optional<std::string> Refiner::Refine(std::string_view heard) {
     auto line = Accept(heard, *answer);
     spdlog::debug("refine: '{}' -> '{}'", heard, line.value_or(std::string{heard}));
     return line;
+}
+
+void WarmUpModels(const Config& config) {
+    std::vector<std::string> models;
+    if (config.llm == LlmBackend::DeepSeek) models.push_back(config.ollamaModel);
+    if (config.refine) {
+        const std::string m = config.refineModel.empty() ? config.ollamaModel : config.refineModel;
+        if (std::ranges::find(models, m) == models.end()) models.push_back(m);
+    }
+    for (const auto& model : models) {
+        std::thread([url = config.ollamaUrl + "/api/generate", model] {
+            // An empty prompt just loads the model.
+            const std::string body = nlohmann::json{{"model", model}, {"keep_alive", "30m"}}.dump();
+            const std::array<Header, 1> headers{{{"content-type", "application/json"}}};
+            auto r = HttpPost(url, headers, body, std::chrono::seconds{180});
+            if (r && r->status == 200) spdlog::debug("{} is loaded", model);
+            else spdlog::debug("warming up {}: {}", model, r ? std::format("HTTP {}", r->status) : r.error());
+        }).detach();
+    }
 }
 
 std::unique_ptr<Refiner> MakeRefiner(const Config& config) {

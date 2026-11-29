@@ -3,6 +3,7 @@
 #include <chrono>
 #include <expected>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -121,6 +122,12 @@ struct Config {
     std::optional<std::filesystem::path> piperExe;
     std::string espeakVoice = "en-us+f3";  // female variant
 
+    // Skill settings: --set KEY=VALUE, or an object in hey-computer.json:
+    // {"home-assistant": {"url": "...", "token": "..."}} -> "home-assistant.url", "home-assistant.token".
+    // Lists become '|'-separated values.
+    std::map<std::string, std::string, std::less<>> settings;
+    std::string login;  // --login spotify|google: one-time sign-in, then exit
+
     // Storage / misc
     std::optional<std::filesystem::path> modelHome;
     bool downloadOnly = false;
@@ -143,6 +150,17 @@ std::filesystem::path DefaultConfigFile();
 /// {"wake-word": ["hey computer", "ok jarvis"], "location": "Sydney", "follow-up": true, "chime": false}
 /// -> --wake-word "hey computer" --wake-word "ok jarvis" --location Sydney --follow-up --no-chime
 std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_view json);
+
+/// A skill setting ("spotify.client-id"), or fallback when unset.
+std::string Setting(const Config& config, std::string_view key, std::string_view fallback = {});
+/// A '|'-separated setting as a list (empty when unset).
+std::vector<std::string> SettingList(const Config& config, std::string_view key);
+/// true/false/on/off/yes/no/1/0; fallback when unset or unreadable.
+bool SettingFlag(const Config& config, std::string_view key, bool fallback);
+/// A whole-number setting; fallback when unset or unreadable.
+int SettingInt(const Config& config, std::string_view key, int fallback);
+/// Every setting under "prefix." as (rest of key, value): "routines." -> {"good morning", "..."}.
+std::vector<std::pair<std::string, std::string>> SettingsUnder(const Config& config, std::string_view prefix);
 
 /// Portable, warning-free getenv.
 std::optional<std::string> GetEnv(const char* name);

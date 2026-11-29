@@ -1,8 +1,13 @@
 #include "Assistant.hpp"
 
+#include "Utterance.hpp"
+
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
+#include <cctype>
 #include <format>
+#include <ranges>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
@@ -24,7 +29,95 @@ SegmenterConfig MakeSegmenterConfig(const Config& c) {
     return s;
 }
 
+constexpr std::chrono::minutes kFollowUpWindow{5};
+
+/// Removes words[i..j) from a space-joined phrase list, by index.
+std::string Join(const std::vector<std::string>& words) {
+    std::string out;
+    for (const auto& w : words) {
+        if (w.empty()) continue;
+        if (!out.empty()) out.push_back(' ');
+        out += w;
+    }
+    return out;
+}
+
+bool IsDayWord(std::string_view w) {
+    return OneOf(w, {"today", "tomorrow", "tonight", "weekend", "monday", "tuesday", "wednesday", "thursday", "friday",
+                     "saturday", "sunday", "morning", "afternoon", "evening"});
+}
+
 }  // namespace
+
+std::optional<std::string> MergeFollowUp(std::string_view previous, std::string_view followUp) {
+    std::string tail = NormalizeText(followUp);  // not NormalizeRequest: it drops a leading "and"
+    for (std::string_view filler : {"um ", "uh ", "ok ", "okay ", "so ", "well "}) StripPrefix(tail, filler);
+    StripSuffix(tail, " please");
+    while (!tail.empty() && (tail.back() == '?' || tail.back() == '.')) tail.pop_back();
+    static constexpr std::string_view kLeads[]{"and what about ", "and how about ", "and what's it like ",
+                                               "what about ",     "how about ",     "and "};
+    bool lead = false;
+    for (auto l : kLeads) {
+        if (StripPrefix(tail, l)) {
+            lead = true;
+            break;
+        }
+    }
+    if (!lead || tail.empty() || previous.empty()) return std::nullopt;
+    auto prev = SplitWords(NormalizeRequest(previous));
+    const auto add = SplitWords(tail);
+    if (add.size() > 6) return std::nullopt;  // a new question, not a follow-up
+
+    const bool newDay = std::ranges::any_of(add, [](const std::string& w) { return IsDayWord(w); });
+    const bool newPlace = !add.empty() && OneOf(add.front(), {"in", "for", "at"});
+    if (newDay) {
+        for (std::size_t i = 0; i < prev.size(); ++i) {
+            if (!IsDayWord(prev[i])) continue;
+            prev[i].clear();
+            if (i > 0 && OneOf(prev[i - 1], {"on", "this", "the", "for"})) prev[i - 1].clear();
+        }
+    }
+    if (newPlace) {
+        // Drop the old place: from the last "in"/"for"/"at" up to a day word or the end.
+        for (std::size_t i = prev.size(); i-- > 0;) {
+            if (!OneOf(prev[i], {"in", "for", "at"})) continue;
+            for (std::size_t j = i; j < prev.size() && !IsDayWord(prev[j]); ++j) prev[j].clear();
+            break;
+        }
+    }
+    std::string merged = Join(prev);
+    if (merged.empty()) return std::nullopt;
+    return merged + " " + tail;
+}
+
+std::vector<std::string> RoutineSteps(const Config& config, std::string_view request) {
+    std::string n = NormalizeRequest(request);
+    while (!n.empty() && (n.back() == '!' || n.back() == '.')) n.pop_back();
+    StripSuffix(n, " computer");
+    for (const auto& [name, steps] : SettingsUnder(config, "routines")) {
+        if (NormalizeRequest(name) != n) continue;
+        std::vector<std::string> out;
+        for (auto part : steps | std::views::split('|')) {
+            std::string step{part.begin(), part.end()};
+            if (step.find_first_not_of(' ') != std::string::npos) out.push_back(step);
+        }
+        return out;
+    }
+    const bool calendar = !Setting(config, "google.refresh-token").empty() || !Setting(config, "calendar.ics-url").empty();
+    if (OneOf(n, {"good morning", "morning", "morning briefing", "my briefing", "daily briefing", "brief me"})) {
+        std::vector<std::string> out{"what time is it", "what's the weather today"};
+        if (calendar) out.push_back("what's on my calendar today");
+        out.push_back("what's the news");
+        return out;
+    }
+    if (OneOf(n, {"good night", "goodnight", "night night"})) {
+        std::vector<std::string> out;
+        if (calendar) out.push_back("what's on my calendar tomorrow");
+        out.push_back("what's the weather tomorrow");
+        return out;
+    }
+    return {};
+}
 
 Assistant::Assistant(const Config& config, ChatBackend& llm, SkillSet& skills, Speech& speech,
                      std::optional<Ears> ears)
@@ -190,16 +283,38 @@ void Assistant::Answer(const std::string& question) {
         Resume(false);
         return;
     }
+    auto speakSkill = [&](const std::string& said) {
+        std::cout << wake_.Primary().Name() << ": " << DisplayText(said) << '\n' << std::flush;
+        Say(said);
+        Resume(config_.followUp);
+    };
     auto trySkills = [&](const std::string& request) {
         if (!config_.skills) return false;
+        if (auto routine = RunRoutine(request)) {
+            speakSkill(*routine);
+            return true;
+        }
         auto said = skills_.Handle(request);
         if (!said) return false;
-        std::cout << wake_.Primary().Name() << ": " << *said << '\n' << std::flush;
-        Say(*said);
-        Resume(config_.followUp);
+        lastSkillRequest_ = request;
+        lastSkillAt_ = Clock::now();
+        speakSkill(*said);
         return true;
     };
     if (trySkills(question)) return;
+
+    // "and tomorrow?" right after a skill answered: ask that skill again with the change.
+    if (config_.skills && !lastSkillRequest_.empty() && Clock::now() - lastSkillAt_ < kFollowUpWindow) {
+        if (auto merged = MergeFollowUp(lastSkillRequest_, question)) {
+            if (auto said = skills_.Handle(*merged)) {
+                std::cout << "  (understood as: " << *merged << ")\n" << std::flush;
+                lastSkillRequest_ = *merged;
+                lastSkillAt_ = Clock::now();
+                speakSkill(*said);
+                return;
+            }
+        }
+    }
 
     // No skill understood it as heard: tidy it up and try again.
     std::string request = question;
@@ -233,9 +348,31 @@ void Assistant::Answer(const std::string& question) {
         Resume(false);
         return;
     }
-    std::cout << llm_.Name() << ": " << reply->text << '\n' << std::flush;
+    std::cout << llm_.Name() << ": " << DisplayText(reply->text) << '\n' << std::flush;
     Say(reply->text);
     Resume(config_.followUp);
+}
+
+std::optional<std::string> Assistant::RunRoutine(const std::string& request) {
+    const auto steps = RoutineSteps(config_, request);
+    if (steps.empty()) return std::nullopt;
+    std::string out;
+    std::string greeting = NormalizeRequest(request);
+    StripSuffix(greeting, " computer");
+    if (greeting.starts_with("good ")) {
+        greeting[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(greeting[0])));
+        out = greeting + ".";
+    }
+    for (const auto& step : steps) {
+        auto said = skills_.Handle(step);
+        if (!said || said->empty()) {
+            spdlog::debug("routine step '{}': no skill answered", step);
+            continue;
+        }
+        if (!out.empty()) out.push_back(' ');
+        out += *said;
+    }
+    return out.empty() ? std::optional<std::string>{"I couldn't do any of that routine just now."} : out;
 }
 
 void Assistant::Say(std::string_view text) {
@@ -267,7 +404,7 @@ bool Assistant::Announce() {
     if (!config_.skills) return false;
     const auto lines = skills_.Poll();
     for (const auto& line : lines) {
-        std::cout << '\n' << wake_.Primary().Name() << ": " << line << '\n' << std::flush;
+        std::cout << '\n' << wake_.Primary().Name() << ": " << DisplayText(line) << '\n' << std::flush;
         if (ears_) Cue({880.0f, 660.0f, 880.0f});
         Say(line);
     }

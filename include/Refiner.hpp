@@ -44,4 +44,9 @@ private:
 /// default the --ollama-model), or nullptr with --no-refine.
 std::unique_ptr<Refiner> MakeRefiner(const Config& config);
 
+/// Loads the Ollama models in the background at startup (and keeps them
+/// loaded for 30 minutes), so the first question doesn't wait for a cold
+/// load. Returns at once.
+void WarmUpModels(const Config& config);
+
 }  // namespace hc

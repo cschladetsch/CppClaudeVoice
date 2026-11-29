@@ -15,7 +15,9 @@ add_executable(hc_tests
     HttpTests.cpp
     ImageTests.cpp
     ModelsTests.cpp
+    NewSkillsTests.cpp
     NotesTests.cpp
+    WebSkillsTests.cpp
     OllamaTests.cpp
     PathsTests.cpp
     PluginTests.cpp

@@ -351,6 +351,8 @@ Useful options (`hey-computer --help` for all):
 | `--stt-model small.en` | More accurate transcription (any ggml whisper model name) |
 | `--wake-model base.en` | Use the same model for both stages (loaded once) |
 | `--vad-threshold 0.02` | Fixed speech threshold if the adaptive one misbehaves in a noisy room |
+| `--set focus.minutes=50` | Any skill setting (see [Connecting accounts](#connecting-accounts)) |
+| `--login spotify`, `--login google` | One-time browser sign-in; prints the refresh token for `hey-computer.json` |
 | `--no-refine`, `--refine-model qwen2.5:3b` | Act on exactly what whisper heard, or tidy it with a smaller, faster model (see [Tidying up what it heard](#tidying-up-what-it-heard)) |
 | `--follow-up` | After a reply, take one more question without the wake word |
 | `--ollama-model deepseek-r1:14b` | A bigger DeepSeek (any pulled Ollama model works) |
@@ -382,9 +384,16 @@ wins. Start from [`hey-computer.example.json`](hey-computer.example.json):
   "acks": ["Yes?", "I'm listening.", "Go ahead.", "What's up?"],
   "chime": true,
   "location": "Sydney",
-  "disable-skills": ["open"]
+  "disable-skills": ["open"],
+  "focus": {"minutes": 50, "break": 10},
+  "home-assistant": {"url": "http://homeassistant.local:8123", "token": "..."}
 }
 ```
+
+An object holds a skill's own settings: `"focus": {"minutes": 50}` is the
+same as `--set focus.minutes=50`. Empty strings count as unset, so the
+example file's blanks are harmless. [Connecting accounts](#connecting-accounts)
+lists them all.
 
 ### Tidying up what it heard
 
@@ -499,6 +508,20 @@ flowchart TD
 | System | "how much battery is left", "what's the CPU usage", "how much memory am I using", "how much disk space is free", "what's my IP address", "system status" |
 | Dictation | "type this: see you at eight", "type hello world", "press enter": types into the focused window |
 | Screen | "take a screenshot" (saved to the pictures folder); "what's on my screen", "read the error on my screen" (a local vision model: `ollama pull qwen2.5vl:7b`, or `--vision-model`) |
+| Follow-ups | Right after a skill answers: "and tomorrow?", "what about in Paris?", "how about Friday?" (the console shows "understood as: what's the weather in melbourne tomorrow") |
+| Routines | "good morning": the time, today's weather, your calendar (if connected) and the headlines; "good night": tomorrow's calendar and weather. Make your own under `routines` |
+| Focus | "focus for 25 minutes", "start a pomodoro", "how long is left", "stop focusing": mutes other apps and pauses notifications, says when time's up, then when the break is over (`focus`: `minutes`, `break`, `mute`, `pause-notifications`) |
+| Translate | "how do you say thank you in Japanese", "translate where is the station into French", "what's goodbye in Spanish": the local model translates, and the answer is spoken in a voice for that language (Piper voices for 20 languages, downloaded on first use; others are sounded out in the usual voice) |
+| Dev | "run the build", "run the tests" (says pass or fail and the last error when done), "git status", "what's failing in CI" (GitHub Actions via `gh`), "open the repo in VS Code". The repo is this one unless `dev.repo` says otherwise |
+| Display | "set the brightness to 40", "brighter", "dim the screen" (DDC/CI monitors and laptop panels), "turn on dark mode", "light mode", "extend the displays", "duplicate the screen", "second screen only". "Night light on" opens its settings: Windows has no API for it |
+| Network | "am I online", "what Wi-Fi am I on", "turn Wi-Fi off/on", "run a speed test", "what's my public IP" |
+| Read aloud | "read this" (the text selected in the window in front), "read this page" (the article open in your browser). "Computer, stop" stops it |
+| News | "what's the news", "headlines", "news about the Ashes", "tech news" (Google News for `news.region`, default AU, or your own RSS `news.feed`) |
+| Stocks | "how's the ASX today", "how's the market", "what's Apple's share price", "what's bitcoin at" (Yahoo Finance; `stocks.default` is the market) |
+| Spotify | "play some jazz", "play my Discover Weekly", "play So What by Miles Davis", "play songs by Taylor Swift", "play the album Kind of Blue" (bare "play"/"pause" stay with the media keys) |
+| Home Assistant | "turn on the kitchen lights", "turn the lounge lamp off", "dim the lamp to 30 percent", "activate movie night", "is the porch light on", "what's the bedroom temperature" |
+| Calendar | "what's on today", "what's on my calendar tomorrow", "do I have any meetings on Friday", "what's my next meeting" |
+| Email | "do I have any new email", "read my latest email", "any emails from GitHub" (Gmail, read-only) |
 | Dice (sample plugin) | "roll a die", "roll two dice", "flip a coin" |
 | Pictures | "draw a cat on a skateboard", "make me a picture of a lighthouse at night", "generate an image of Mount Fuji in the snow" (see [Pictures](#pictures)) |
 | Open | "open Explorer", "open my downloads folder", "start Notepad", "open calculator", "open task manager", "go to YouTube", "open example dot com" |
@@ -507,6 +530,37 @@ flowchart TD
 Built-in actions come from a fixed allowlist and are launched without a
 shell; the only spoken text that can reach a command line is a URL-encoded
 search query or a validated domain name.
+
+### Connecting accounts
+
+News, stocks, translation, focus, display, network and read-aloud need
+nothing set up. The rest need an account, all under their own key in
+`hey-computer.json`:
+
+| Skill | What to put in `hey-computer.json` | Where it comes from |
+|---|---|---|
+| Home Assistant | `"home-assistant": {"url": "http://homeassistant.local:8123", "token": "..."}` | Home Assistant > your profile > Security > Long-lived access tokens > Create token |
+| Calendar (any) | `"calendar": {"ics-url": ["https://calendar.google.com/calendar/ical/.../basic.ics"]}` | Google Calendar > Settings > your calendar > "Secret address in iCal format"; Outlook.com > Settings > Shared calendars > Publish; iCloud > Share calendar > Public. Several links are fine |
+| Calendar and Gmail (Google) | `"google": {"client-id": "...", "client-secret": "...", "refresh-token": "..."}` | See below |
+| Spotify | `"spotify": {"client-id": "...", "client-secret": "...", "refresh-token": "..."}` | See below. Starting music needs Spotify Premium; without keys "play ..." opens a Spotify search |
+| Dev | `"dev": {"repo": "C:\\code\\app", "build": ".\\bt.ps1", "test": "ctest --test-dir build", "github-repo": "me/app"}`, plus `"repos": {"voice": "C:\\..."}` for "git status for voice" | CI needs the [GitHub CLI](https://cli.github.com) signed in: `gh auth login` |
+| Other voices | `"voices": {"ja": "ja_JP-hi_fi_captain-medium", "fr": "none"}` | Any [Piper voice](https://huggingface.co/rhasspy/piper-voices); `none` sounds the language out in the usual voice |
+
+**Spotify keys.** At [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard),
+create an app, tick Web API, and add the redirect URI `http://127.0.0.1:8888/callback`.
+Put its client id and secret under `spotify`, then run `bin\hey-computer --login spotify`:
+your browser opens, you agree, and it prints the `refresh-token` line to add.
+
+**Google keys.** In the [Google Cloud console](https://console.cloud.google.com), create a
+project, enable the Google Calendar API and the Gmail API, set up the OAuth consent screen
+(External, add yourself as a test user, then Publish so the sign-in doesn't expire after a
+week), and create an OAuth client ID of type Desktop app. Put its id and secret under
+`google`, then run `bin\hey-computer --login google`. It asks for read-only access to your
+calendar and mail; Google will warn that the app is unverified, which is expected for an
+app only you use.
+
+Refresh tokens are as good as a password for those accounts: `hey-computer.json` is
+gitignored, so keep it that way.
 
 ### Pictures
 
@@ -768,7 +822,7 @@ src/
   Process.cpp     spawn without a shell (CreateProcessW / posix_spawnp), optionally capturing stdout
   Config.cpp      CLI and options-file parsing
 plugins/          sample C plugin (dice) and hc_add_plugin()
-tests/            GoogleTest suites, one file per component (231 tests, all offline),
+tests/            GoogleTest suites, one file per component (262 tests, all offline),
                   including the plugin loader against the real dice plugin
 docs/             demo GIF, its transcript and the script that renders it
 actions.example.json     sample actions.json (copy to the repo root; git-ignored)

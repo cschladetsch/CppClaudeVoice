@@ -21,6 +21,10 @@ public:
     Memory memory{.total = 32ull << 30, .available = 22ull << 30};
     std::vector<Disk> disks{{.root = "C:\\", .total = 931ull << 30, .free = 120ull << 30}};
     std::vector<std::string> addresses{"192.168.1.20", "fd00::20"};
+    std::string selection;   // what SelectedText copies
+    std::string browserUrl;  // "" = no browser in front
+    int brightness = 70;
+    Wifi wifi{.present = true, .on = true, .ssid = "HomeNet", .signal = 88};
     bool fail = false;  // every action fails
 
     std::expected<void, std::string> PressMediaKey(MediaKey key) override {
@@ -70,6 +74,40 @@ public:
     std::expected<Memory, std::string> MemoryStatus() override { return memory; }
     std::expected<std::vector<Disk>, std::string> Disks() override { return disks; }
     std::expected<std::vector<std::string>, std::string> LocalAddresses() override { return addresses; }
+
+    std::expected<void, std::string> OpenUri(std::string_view uri) override { return Record(std::format("open:{}", uri)); }
+    std::expected<std::string, std::string> SelectedText() override {
+        if (fail) return std::unexpected("failed");
+        return selection;
+    }
+    std::expected<std::string, std::string> BrowserUrl() override {
+        if (browserUrl.empty()) return std::unexpected("no browser in front");
+        return browserUrl;
+    }
+    std::expected<int, std::string> Brightness() override {
+        if (fail) return std::unexpected("failed");
+        return brightness;
+    }
+    std::expected<void, std::string> SetBrightness(int percent) override {
+        if (!fail) brightness = percent;
+        return Record(std::format("brightness:{}", percent));
+    }
+    std::expected<void, std::string> SetDarkMode(bool dark) override { return Record(dark ? "dark" : "light"); }
+    std::expected<void, std::string> Project(Projection mode) override {
+        constexpr const char* kNames[] = {"pc", "duplicate", "extend", "second"};
+        return Record(std::format("project:{}", kNames[static_cast<int>(mode)]));
+    }
+    std::expected<void, std::string> SetNotificationsPaused(bool paused) override {
+        return Record(paused ? "notifications:off" : "notifications:on");
+    }
+    std::expected<Wifi, std::string> WifiStatus() override {
+        if (fail) return std::unexpected("failed");
+        return wifi;
+    }
+    std::expected<void, std::string> SetWifi(bool on) override {
+        if (!fail) wifi.on = on;
+        return Record(on ? "wifi:on" : "wifi:off");
+    }
 
     std::vector<std::string> Calls() {
         std::scoped_lock lock{mutex_};

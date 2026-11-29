@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Http.hpp"
+
 #include <chrono>
 #include <ctime>
 #include <expected>
@@ -38,6 +40,17 @@ public:
 using FetchFn = std::function<std::expected<std::string, std::string>(const std::string& url)>;
 FetchFn DefaultFetch();
 
+/// A full HTTP request, for APIs that need a method, headers or a body
+/// (Spotify, Home Assistant, Google). Swapped out in tests.
+struct WebRequest {
+    std::string method = "GET";
+    std::string url;
+    std::vector<Header> headers;
+    std::string body;
+};
+using WebFn = std::function<std::expected<HttpResponse, std::string>(const WebRequest&)>;
+WebFn DefaultWeb();
+
 /// Wall clock plus local-time conversion (both swapped out in tests).
 struct ClockSource {
     std::function<std::chrono::system_clock::time_point()> now;
@@ -50,6 +63,7 @@ struct SkillContext {
     const Config& config;
     FetchFn fetch;
     ClockSource clock;
+    WebFn web = DefaultWeb();
 };
 
 /// Built-in skill kinds, populated by HC_REGISTER_SKILL at static-init time.

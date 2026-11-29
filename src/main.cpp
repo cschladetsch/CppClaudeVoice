@@ -3,7 +3,9 @@
 #include "Audio.hpp"
 #include "Anthropic.hpp"
 #include "Config.hpp"
+#include "Desktop.hpp"
 #include "Models.hpp"
+#include "OAuth.hpp"
 #include "Ollama.hpp"
 #include "Refiner.hpp"
 #include "Skill.hpp"
@@ -124,6 +126,8 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    if (!config.login.empty()) return hc::RunLogin(config, *hc::SystemDesktop());
+
     if (config.echoTest) return hc::RunEchoTest(config.captureDevice);
 
     if (config.listDevices) {
@@ -174,6 +178,7 @@ int main(int argc, char** argv) {
         if (auto ok = voice.Prepare(ack); !ok) spdlog::warn("preparing '{}': {}", ack, ok.error());
     }
     auto refiner = hc::MakeRefiner(config);
+    if (config.llm == hc::LlmBackend::DeepSeek || refiner) hc::WarmUpModels(config);
     auto refine = [&refiner](std::string_view heard) -> std::optional<std::string> {
         return refiner ? refiner->Refine(heard) : std::nullopt;
     };

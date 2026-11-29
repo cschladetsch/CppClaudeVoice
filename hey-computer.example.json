@@ -23,5 +23,44 @@
   "follow-up": false,
   "image-backend": "auto",
   "image-url": "http://127.0.0.1:7860",
-  "open-image": true
+  "open-image": true,
+  "refine": true,
+  "focus": {
+    "minutes": 25,
+    "break": 5,
+    "mute": true,
+    "pause-notifications": true
+  },
+  "news": {
+    "region": "AU",
+    "count": 5,
+    "feed": ""
+  },
+  "stocks": {
+    "default": "^AXJO"
+  },
+  "dev": {
+    "repo": "",
+    "build": "",
+    "test": "",
+    "github-repo": ""
+  },
+  "home-assistant": {
+    "url": "",
+    "token": ""
+  },
+  "spotify": {
+    "client-id": "",
+    "client-secret": "",
+    "refresh-token": ""
+  },
+  "google": {
+    "client-id": "",
+    "client-secret": "",
+    "refresh-token": ""
+  },
+  "calendar": {
+    "ics-url": []
+  },
+  "_routines": "Add \"routines\": {\"good morning\": [\"what time is it\", \"what's the weather today\", \"what's the news\"]} to change or add routines."
 }

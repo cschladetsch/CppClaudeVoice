@@ -129,7 +129,14 @@ std::expected<HttpResponse, std::string> HttpPost(std::string_view url,
                                                   std::span<const Header> headers,
                                                   std::string_view body,
                                                   std::chrono::seconds timeout) {
-    auto r = Open(url, L"POST", timeout);
+    return HttpRequest("POST", url, headers, body, timeout);
+}
+
+std::expected<HttpResponse, std::string> HttpRequest(std::string_view method, std::string_view url,
+                                                     std::span<const Header> headers, std::string_view body,
+                                                     std::chrono::seconds timeout) {
+    const std::wstring verb = Widen(method);
+    auto r = Open(url, verb.c_str(), timeout);
     if (!r) return std::unexpected(r.error());
 
     std::string joined;

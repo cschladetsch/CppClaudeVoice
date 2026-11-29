@@ -1,6 +1,9 @@
 #include "Desktop.hpp"
 
 #include "Config.hpp"
+#include "Process.hpp"
+
+#include <array>
 
 #if !defined(_WIN32)
 #include <arpa/inet.h>
@@ -49,6 +52,26 @@ public:
     std::expected<void, std::string> ShowFileSearch(std::string_view, const std::filesystem::path&) override {
         return WindowsOnly();
     }
+
+    std::expected<void, std::string> OpenUri(std::string_view uri) override {
+#if defined(__APPLE__)
+        const std::array<std::string, 2> argv{"open", std::string{uri}};
+#else
+        const std::array<std::string, 2> argv{"xdg-open", std::string{uri}};
+#endif
+        auto rc = RunProcess(argv, {.stdinFile = std::nullopt, .quiet = true, .wait = false, .newConsole = false});
+        if (!rc) return std::unexpected(rc.error());
+        return {};
+    }
+    std::expected<std::string, std::string> SelectedText() override { return WindowsOnly(); }
+    std::expected<std::string, std::string> BrowserUrl() override { return WindowsOnly(); }
+    std::expected<int, std::string> Brightness() override { return WindowsOnly(); }
+    std::expected<void, std::string> SetBrightness(int) override { return WindowsOnly(); }
+    std::expected<void, std::string> SetDarkMode(bool) override { return WindowsOnly(); }
+    std::expected<void, std::string> Project(Projection) override { return WindowsOnly(); }
+    std::expected<void, std::string> SetNotificationsPaused(bool) override { return WindowsOnly(); }
+    std::expected<Wifi, std::string> WifiStatus() override { return WindowsOnly(); }
+    std::expected<void, std::string> SetWifi(bool) override { return WindowsOnly(); }
 
     std::expected<Battery, std::string> BatteryStatus() override {
         Battery b;

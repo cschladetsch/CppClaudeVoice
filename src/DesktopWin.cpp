@@ -12,7 +12,10 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <charconv>
+#include <cstdlib>
 #include <format>
+#include <ranges>
 #include <thread>
 
 #include <windows.h>
@@ -20,6 +23,8 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
+#include <physicalmonitorenumerationapi.h>
+#include <highlevelmonitorconfigurationapi.h>
 
 // GDI+ uses min/max unqualified, which NOMINMAX hides.
 namespace Gdiplus {
@@ -167,6 +172,76 @@ std::vector<AppWindow> Matching(std::string_view appName) {
         else if (app.size() >= 3 && Lower(w.title).find(app) != std::string::npos) byTitle.push_back(w);
     }
     return byExe.empty() ? byTitle : byExe;
+}
+
+/// Lets a PowerShell script await WinRT async calls: Await $op [ResultType].
+constexpr std::string_view kWinRtAwait = R"PS(
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
+    $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Await($op, $type) {
+    $task = $asTask.MakeGenericMethod($type).Invoke($null, @($op))
+    $task.Wait(-1) | Out-Null
+    $task.Result
+}
+)PS";
+
+/// Runs a script and returns its trimmed UTF-8 output; non-zero exit is an error.
+std::expected<std::string, std::string> RunScript(std::string_view script, std::chrono::milliseconds timeout) {
+    auto r = RunProcessOutput(PowerShell(script), timeout);
+    if (!r) return std::unexpected(r.error());
+    std::string out = r->out;
+    if (out.starts_with("\xEF\xBB\xBF")) out.erase(0, 3);
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r' || out.back() == ' ')) out.pop_back();
+    if (r->exitCode != 0) return std::unexpected(std::format("script exited with {}{}{}", r->exitCode, out.empty() ? "" : ": ", out));
+    return out;
+}
+
+/// Presses a key chord such as Ctrl+C: modifiers down, key, modifiers up.
+std::expected<void, std::string> Chord(std::initializer_list<WORD> modifiers, WORD key) {
+    std::vector<INPUT> in;
+    for (WORD m : modifiers) in.push_back(Key(m, false));
+    in.push_back(Key(key, false));
+    in.push_back(Key(key, true));
+    for (auto it = std::rbegin(modifiers); it != std::rend(modifiers); ++it) in.push_back(Key(*it, true));
+    return Send(in);
+}
+
+/// Waits for the clipboard to change after a copy; false on timeout.
+bool WaitForClipboard(DWORD before, std::chrono::milliseconds timeout) {
+    const auto until = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < until) {
+        if (GetClipboardSequenceNumber() != before) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{30});  // let the owner finish writing
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds{20});
+    }
+    return false;
+}
+
+/// Every physical monitor's handle (for DDC/CI brightness).
+std::vector<PHYSICAL_MONITOR> PhysicalMonitors() {
+    std::vector<PHYSICAL_MONITOR> all;
+    EnumDisplayMonitors(
+        nullptr, nullptr,
+        [](HMONITOR mon, HDC, LPRECT, LPARAM param) -> BOOL {
+            auto& list = *reinterpret_cast<std::vector<PHYSICAL_MONITOR>*>(param);
+            DWORD n = 0;
+            if (!GetNumberOfPhysicalMonitorsFromHMONITOR(mon, &n) || n == 0) return TRUE;
+            std::vector<PHYSICAL_MONITOR> some(n);
+            if (GetPhysicalMonitorsFromHMONITOR(mon, n, some.data())) list.insert(list.end(), some.begin(), some.end());
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&all));
+    return all;
+}
+
+void Release(std::vector<PHYSICAL_MONITOR>& monitors) {
+    if (!monitors.empty()) DestroyPhysicalMonitors(static_cast<DWORD>(monitors.size()), monitors.data());
+    monitors.clear();
 }
 
 // --- desktop ----------------------------------------------------------------
@@ -463,6 +538,167 @@ $id = '{{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}}\WindowsPowerShell\v1.0\powershel
         }
         v4.insert(v4.end(), v6.begin(), v6.end());
         return v4;
+    }
+
+    std::expected<void, std::string> OpenUri(std::string_view uri) override {
+        const auto result = reinterpret_cast<INT_PTR>(
+            ShellExecuteW(nullptr, L"open", Widen(uri).c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+        if (result <= 32) return std::unexpected(std::format("ShellExecute failed ({})", result));
+        return {};
+    }
+
+    std::expected<std::string, std::string> SelectedText() override {
+        const DWORD before = GetClipboardSequenceNumber();
+        if (auto ok = Chord({VK_CONTROL}, 'C'); !ok) return std::unexpected(ok.error());
+        if (!WaitForClipboard(before, std::chrono::milliseconds{800})) return std::string{};  // nothing selected
+        return ClipboardText();
+    }
+
+    std::expected<std::string, std::string> BrowserUrl() override {
+        const HWND front = GetForegroundWindow();
+        DWORD pid = 0;
+        GetWindowThreadProcessId(front, &pid);
+        const std::string exe = ExeStem(pid);
+        static constexpr std::array<std::string_view, 7> kBrowsers{"chrome", "msedge", "firefox", "brave",
+                                                                   "opera",  "vivaldi", "arc"};
+        if (!std::ranges::contains(kBrowsers, std::string_view{exe})) {
+            return std::unexpected(std::format("the window in front is {}, not a browser", exe.empty() ? "unknown" : exe));
+        }
+        // Address bar, copy, then Escape to leave it as it was.
+        const DWORD before = GetClipboardSequenceNumber();
+        if (auto ok = Chord({VK_CONTROL}, 'L'); !ok) return std::unexpected(ok.error());
+        std::this_thread::sleep_for(std::chrono::milliseconds{120});
+        if (auto ok = Chord({VK_CONTROL}, 'C'); !ok) return std::unexpected(ok.error());
+        const bool copied = WaitForClipboard(before, std::chrono::milliseconds{800});
+        std::vector<INPUT> esc{Key(VK_ESCAPE, false), Key(VK_ESCAPE, true)};
+        (void)Send(esc);
+        if (!copied) return std::unexpected("couldn't copy the address");
+        auto url = ClipboardText();
+        if (!url) return url;
+        if (!url->starts_with("http://") && !url->starts_with("https://")) url->insert(0, "https://");
+        return url;
+    }
+
+    std::expected<int, std::string> Brightness() override {
+        auto monitors = PhysicalMonitors();
+        for (auto& m : monitors) {
+            DWORD lo = 0, cur = 0, hi = 0;
+            if (GetMonitorBrightness(m.hPhysicalMonitor, &lo, &cur, &hi) && hi > lo) {
+                Release(monitors);
+                return static_cast<int>((cur - lo) * 100 / (hi - lo));
+            }
+        }
+        Release(monitors);
+        // Laptop panels answer through WMI instead of DDC/CI.
+        auto out = RunScript("(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness",
+                             std::chrono::seconds{10});
+        if (!out) return std::unexpected("no monitor reports its brightness");
+        int v = -1;
+        auto [p, ec] = std::from_chars(out->data(), out->data() + out->size(), v);
+        if (ec != std::errc{} || v < 0) return std::unexpected("no monitor reports its brightness");
+        return v;
+    }
+
+    std::expected<void, std::string> SetBrightness(int percent) override {
+        percent = std::clamp(percent, 0, 100);
+        auto monitors = PhysicalMonitors();
+        int done = 0;
+        for (auto& m : monitors) {
+            DWORD lo = 0, cur = 0, hi = 0;
+            if (!GetMonitorBrightness(m.hPhysicalMonitor, &lo, &cur, &hi) || hi <= lo) continue;
+            const DWORD v = lo + (hi - lo) * static_cast<DWORD>(percent) / 100;
+            if (SetMonitorBrightness(m.hPhysicalMonitor, v)) ++done;
+        }
+        Release(monitors);
+        if (done > 0) return {};
+        auto out = RunScript(std::format("Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | "
+                                         "Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1; Brightness={}}} | Out-Null",
+                                         percent),
+                             std::chrono::seconds{10});
+        if (!out) return std::unexpected("this monitor doesn't let apps change its brightness (DDC/CI may be off in its menu)");
+        return {};
+    }
+
+    std::expected<void, std::string> SetDarkMode(bool dark) override {
+        const DWORD light = dark ? 0 : 1;
+        constexpr const wchar_t* kKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+        for (const wchar_t* name : {L"AppsUseLightTheme", L"SystemUsesLightTheme"}) {
+            const LSTATUS rc = RegSetKeyValueW(HKEY_CURRENT_USER, kKey, name, REG_DWORD, &light, sizeof light);
+            if (rc != ERROR_SUCCESS) return std::unexpected(std::format("RegSetKeyValue failed ({})", rc));
+        }
+        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(L"ImmersiveColorSet"),
+                            SMTO_ABORTIFHUNG, 1000, nullptr);
+        return {};
+    }
+
+    std::expected<void, std::string> Project(Projection mode) override {
+        const char* flag = "/extend";
+        switch (mode) {
+            case Projection::PcScreenOnly: flag = "/internal"; break;
+            case Projection::Duplicate: flag = "/clone"; break;
+            case Projection::Extend: flag = "/extend"; break;
+            case Projection::SecondScreenOnly: flag = "/external"; break;
+        }
+        const std::array<std::string, 2> argv{"DisplaySwitch.exe", flag};
+        auto rc = RunProcess(argv, {.stdinFile = std::nullopt, .quiet = true, .wait = false, .newConsole = false});
+        if (!rc) return std::unexpected(rc.error());
+        return {};
+    }
+
+    std::expected<void, std::string> SetNotificationsPaused(bool paused) override {
+        // Settings > Notifications > "Notifications" (from apps and other senders).
+        const DWORD enabled = paused ? 0 : 1;
+        const LSTATUS rc = RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications",
+                                           L"ToastEnabled", REG_DWORD, &enabled, sizeof enabled);
+        if (rc != ERROR_SUCCESS) return std::unexpected(std::format("RegSetKeyValue failed ({})", rc));
+        return {};
+    }
+
+    std::expected<Wifi, std::string> WifiStatus() override {
+        const std::array<std::string, 4> argv{"netsh.exe", "wlan", "show", "interfaces"};
+        auto r = RunProcessOutput(argv, std::chrono::seconds{10});
+        if (!r) return std::unexpected(r.error());
+        Wifi w;
+        for (auto line : std::views::split(r->out, '\n')) {
+            std::string l{line.begin(), line.end()};
+            if (l.find("Software Off") != std::string::npos) w.on = false;  // "Radio status : Hardware On / Software Off"
+            const auto colon = l.find(" : ");
+            if (colon == std::string::npos) continue;
+            std::string key = l.substr(0, colon), value = l.substr(colon + 3);
+            auto trim = [](std::string& t) {
+                while (!t.empty() && (t.back() == ' ' || t.back() == '\r')) t.pop_back();
+                while (!t.empty() && t.front() == ' ') t.erase(0, 1);
+            };
+            trim(key);
+            trim(value);
+            if (key == "Name") w.present = w.on = true;
+            else if (key == "SSID") w.ssid = value;
+            else if (key == "Signal") w.signal = std::atoi(value.c_str());
+            else if (key == "State" && value != "connected") w.ssid.clear();
+        }
+        if (w.present && !w.on) w.ssid.clear();
+        return w;
+    }
+
+    std::expected<void, std::string> SetWifi(bool on) override {
+        const std::string script = std::string{kWinRtAwait} + std::format(R"PS(
+[Windows.Devices.Radios.Radio, Windows.System.Devices, ContentType = WindowsRuntime] | Out-Null
+[Windows.Devices.Radios.RadioAccessStatus, Windows.System.Devices, ContentType = WindowsRuntime] | Out-Null
+[Windows.Devices.Radios.RadioState, Windows.System.Devices, ContentType = WindowsRuntime] | Out-Null
+Await ([Windows.Devices.Radios.Radio]::RequestAccessAsync()) ([Windows.Devices.Radios.RadioAccessStatus]) | Out-Null
+$radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]])
+$wifi = $radios | Where-Object {{ $_.Kind -eq 'WiFi' }} | Select-Object -First 1
+if ($wifi -eq $null) {{ exit 3 }}
+$status = Await ($wifi.SetStateAsync('{}')) ([Windows.Devices.Radios.RadioAccessStatus])
+if ($status -ne 'Allowed') {{ [Console]::Out.Write($status); exit 4 }}
+)PS",
+                                                                     on ? "On" : "Off");
+        auto out = RunScript(script, std::chrono::seconds{20});
+        if (!out) {
+            if (out.error().find("exited with 3") != std::string::npos) return std::unexpected("no Wi-Fi adapter");
+            return std::unexpected(out.error());
+        }
+        return {};
     }
 
 private:

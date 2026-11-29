@@ -51,6 +51,12 @@ std::expected<HttpResponse, std::string> HttpPost(std::string_view url,
                                                   std::span<const Header> headers,
                                                   std::string_view body,
                                                   std::chrono::seconds timeout) {
+    return HttpRequest("POST", url, headers, body, timeout);
+}
+
+std::expected<HttpResponse, std::string> HttpRequest(std::string_view method, std::string_view url,
+                                                     std::span<const Header> headers, std::string_view body,
+                                                     std::chrono::seconds timeout) {
     Easy curl = MakeEasy();
     if (!curl) return std::unexpected("curl_easy_init failed");
 
@@ -64,8 +70,16 @@ std::expected<HttpResponse, std::string> HttpPost(std::string_view url,
     char errbuf[CURL_ERROR_SIZE]{};
     curl_easy_setopt(curl.get(), CURLOPT_URL, urlZ.c_str());
     curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, list.get());
-    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, body.data());
-    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(body.size()));
+    const std::string methodZ{method};
+    if (method == "GET") {
+        curl_easy_setopt(curl.get(), CURLOPT_HTTPGET, 1L);
+        curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 1L);
+    } else {
+        curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, body.data());
+        curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(body.size()));
+        if (method != "POST") curl_easy_setopt(curl.get(), CURLOPT_CUSTOMREQUEST, methodZ.c_str());
+    }
+    curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "hey-computer/0.1");
     curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, &AppendToString);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response.body);
     curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT, static_cast<long>(timeout.count()));
