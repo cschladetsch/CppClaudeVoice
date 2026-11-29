@@ -66,10 +66,56 @@ flowchart LR
 | Model storage | [CppLmmModelStore](https://github.com/cschladetsch/CppLocalLlmCodeAssist/tree/main/external/CppLmmModelStore) | One shared store for all your local-model tools |
 | HTTPS | WinHTTP on Windows, libcurl elsewhere | No OpenSSL build on Windows; uses the OS cert store and proxy |
 
-## Build
+## Install
 
-Prerequisites: CMake 3.25+, Git, Python 3 (CppLmmModelStore's CMake needs
-it), Ninja and a C++23 compiler (Clang 19+, GCC 13+ or VS 2022 17.8+). On
+One script sets up everything on a new machine: the toolchain, Ollama and
+its model, your settings files, the build, the tests and the speech models.
+Each step checks first and does only what's missing, so it's safe to run
+again after a `git pull`.
+
+```powershell
+git clone https://github.com/cschladetsch/CppComputerVoice
+cd CppComputerVoice
+./install.ps1 -Location Melbourne                  # everything, with defaults
+./install.ps1 -RefineModel qwen2.5:3b -Vision -Autostart -DesktopShortcut
+./install.ps1 -DryRun                              # show what it would do
+```
+
+```mermaid
+flowchart LR
+    P["prereqs<br/>winget / apt / brew:<br/>Git, CMake, Ninja, LLVM,<br/>Python, VS Build Tools"] --> O["ollama<br/>install, start"]
+    O --> M["models<br/>ollama pull"]
+    M --> C["config<br/>hey-computer.json,<br/>actions.json"]
+    C --> B["build<br/>b.ps1"]
+    B --> T["test<br/>bt.ps1"]
+    T --> S["speech<br/>whisper + Piper"]
+    S -.->|"-Autostart"| A["start at sign-in"]
+    S -.->|"-DesktopShortcut"| D["desktop shortcut"]
+```
+
+| Option | Does |
+|---|---|
+| `-Only config,build`, `-Skip prereqs,test` | Run only some steps, or all but some (`prereqs`, `ollama`, `models`, `config`, `build`, `test`, `speech`, `autostart`, `shortcut`) |
+| `-Location`, `-WakeWord`, `-Voice`, `-Persona`, `-Llm` | Written into `hey-computer.json` (created from the example if missing; `-ForceConfig` starts it afresh and keeps a `.bak`) |
+| `-Model deepseek-r1:14b`, `-RefineModel qwen2.5:3b`, `-Vision` | Ollama models to pull and use; `-Vision` adds `qwen2.5vl:7b` for "what's on my screen" |
+| `-OllamaUrl http://box:11434` | Use Ollama on another machine (nothing is installed locally; models are pulled there) |
+| `-Preset clang-cl`, `-Clean` | Build preset, full rebuild |
+| `-GitHubCli` | Also install `gh`, for "what's failing in CI" |
+| `-Autostart`, `-RemoveAutostart` | Start when you sign in (Windows Startup folder, Linux autostart entry, macOS LaunchAgent), or undo it |
+| `-DesktopShortcut` | A desktop shortcut (Windows) |
+| `-Yes`, `-DryRun` | Don't ask before installing packages; change nothing and say what would happen |
+
+If Windows refuses to run scripts, use `powershell -ExecutionPolicy Bypass
+-File install.ps1` (or `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
+once). `Get-Help ./install.ps1 -Detailed` has the rest. On Windows the Visual
+Studio Build Tools download is about 3 GB and deepseek-r1:8b about 5 GB, so
+the first run takes a while. If `hey-computer` is running, close it first: it
+locks the old build.
+
+## Build by hand
+
+`install.ps1` does this for you. To do it yourself, you need CMake 3.25+,
+Git, Python 3 (CppLmmModelStore's CMake needs it), Ninja and a C++23 compiler (Clang 19+, GCC 13+ or VS 2022 17.8+). On
 Linux and macOS also libcurl (`sudo apt install libcurl4-openssl-dev`).
 Everything else is fetched by CMake into `build/<preset>/_deps` on the first
 configure. Executables (`hey-computer`, `hc_tests`) go to `bin/` at the repo
@@ -80,6 +126,10 @@ cmake --preset clang
 cmake --build --preset clang
 ctest --preset clang
 ```
+
+Then pull the model once (`ollama pull deepseek-r1:8b`, with `ollama serve`
+running) and optionally fetch the ~250 MB of speech models up front with
+`bin/hey-computer --download-only`; otherwise they download on first run.
 
 Or use the PowerShell scripts (Windows PowerShell 5.1 or pwsh 7, any OS):
 
@@ -105,9 +155,7 @@ plugin.
 ## Run
 
 ```bash
-ollama pull deepseek-r1:8b               # once; Ollama must be running (ollama serve)
-bin/hey-computer --download-only           # optional: fetch ~250 MB of speech models up front
-bin/hey-computer                           # or ./r.ps1
+bin/hey-computer                           # or ./r.ps1 -SkipBuild; Ollama must be running
 
 # Anthropic instead of DeepSeek:
 export ANTHROPIC_API_KEY=sk-ant-...      # PowerShell: $env:ANTHROPIC_API_KEY="sk-ant-..."
@@ -119,9 +167,8 @@ Then: *"Computer, what's the tallest mountain in Africa?"* in one breath, or
 *"Computer, stop"* or a new question. Say *"new conversation"* to clear the
 LLM's history; it also clears after 10 idle minutes.
 
-To keep your settings, copy
-[`hey-computer.example.json`](hey-computer.example.json) to
-`hey-computer.json` in the repo root. It's gitignored, as is `actions.json`,
+Your settings are in `hey-computer.json` in the repo root (`install.ps1`
+makes it from [`hey-computer.example.json`](hey-computer.example.json)). It's gitignored, as is `actions.json`,
 so your keys and phrases stay out of commits. See
 [configuration.md](docs/configuration.md) for every option, and
 [accounts.md](docs/accounts.md) to connect Home Assistant, your calendar,
@@ -183,6 +230,7 @@ tests/              GoogleTest suites, one file per component, all offline
 docs/               these docs, the demo GIF, its transcript and its renderer
 actions.example.json       sample actions.json (copy to the repo root)
 hey-computer.example.json  sample hey-computer.json (copy to the repo root)
+install.ps1         bootstrap everything (see Install)
 b.ps1 bt.ps1 r.ps1  build / build + test / build + run
 ```
 
