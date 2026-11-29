@@ -58,5 +58,6 @@ std::string A1111Request(const ImageJob& job, int size);
 std::expected<std::string, std::string> A1111Image(std::string_view responseJson);
 
 std::expected<std::string, std::string> Base64Decode(std::string_view text);
+std::string Base64Encode(std::string_view bytes);
 
 }  // namespace hc

@@ -23,6 +23,11 @@ struct OllamaOptions {
     std::chrono::seconds timeout{300};  // first request also loads the model
 };
 
+/// One question with no history, optionally about images (base64 PNG/JPEG,
+/// for vision models such as qwen2.5vl or llava). Returns the answer text.
+std::expected<std::string, std::string> OllamaAskOnce(const OllamaOptions& options, std::string_view prompt,
+                                                      const std::vector<std::string>& imagesBase64 = {});
+
 /// Local DeepSeek (or any Ollama model) over Ollama's /api/chat, the same
 /// server CppLocalLlmCodeAssist uses. Keeps the conversation client-side.
 class OllamaClient final : public ChatBackend {

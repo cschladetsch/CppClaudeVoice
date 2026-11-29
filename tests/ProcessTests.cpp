@@ -74,3 +74,20 @@ TEST(RunProcess, RedirectsStdinFromFile) {
     EXPECT_EQ(*rc, 0);
 }
 #endif
+
+#if !defined(_WIN32)
+TEST(RunProcessOutput, CollectsStdout) {
+    const std::array<std::string, 3> argv{"sh", "-c", "printf 'hello\\nworld'; exit 3"};
+    auto r = hc::RunProcessOutput(argv);
+    ASSERT_TRUE(r) << r.error();
+    EXPECT_EQ(r->out, "hello\nworld");
+    EXPECT_EQ(r->exitCode, 3);
+}
+
+TEST(RunProcessOutput, KillsSlowChildren) {
+    const std::array<std::string, 3> argv{"sh", "-c", "sleep 5"};
+    auto r = hc::RunProcessOutput(argv, std::chrono::milliseconds{200});
+    ASSERT_FALSE(r);
+    EXPECT_NE(r.error().find("longer than"), std::string::npos);
+}
+#endif

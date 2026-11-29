@@ -16,10 +16,12 @@ std::optional<std::string> HelpSkill::Handle(std::string_view request) {
                    "what do you do"})) {
         return std::nullopt;
     }
-    return "I can tell you the time and date and the weather here or in another city, set timers and reminders, "
-           "change the volume or mute everything else, put the computer to sleep, draw pictures, "
-           " open apps, folders and websites, and search the web. For anything else, just ask me "
-           "a question.";
+    return "I can tell you the time, the date and the weather, set timers, alarms and reminders, do sums and "
+           "unit conversions, take notes and read them back, play, pause and skip music, change the volume or mute "
+           "everything else, read or summarise your clipboard, type what you say, take a screenshot or tell you "
+           "what's on your screen, switch between or close apps, find files, check the battery, memory and disk "
+           "space, lock the computer, put it to sleep or shut it down, draw pictures, open apps and websites, and "
+           "search the web. For anything else, just ask me a question.";
 }
 
 }  // namespace hc

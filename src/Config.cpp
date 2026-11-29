@@ -67,6 +67,8 @@ Pictures ("draw a cat on a skateboard")
   --image-steps N         Sampling steps (default 1, right for SD-Turbo)
   --image-size N          Width and height in pixels (default 512)
   --image-dir DIR         Where pictures are saved (default ~/Pictures/HeyComputer)
+  --notes-file FILE       Where "note that ..." goes (default ~/Documents/HeyComputer/notes.md)
+  --vision-model NAME     Ollama vision model for "what's on my screen" (default qwen2.5vl:7b)
   --no-open-image         Don't open pictures when they're ready
 
 Speech recognition (whisper.cpp)
@@ -286,6 +288,12 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
              else return std::unexpected(std::format("--tts: unknown engine '{}'", v));
              return {};
          }},
+        {"--notes-file",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             cfg.notesFile = std::filesystem::path{std::string{v}};
+             return {};
+         }},
+        {"--vision-model", text(cfg.visionModel)},
         {"--voice", text(cfg.piperVoice)},
         {"--voice-speed", number(cfg.voiceSpeed, "--voice-speed")},
         {"--voice-pitch", number(cfg.voicePitch, "--voice-pitch")},

@@ -463,6 +463,17 @@ flowchart TD
 | Volume | "set the volume to 3" (out of 10), "volume 40 percent", "louder", "turn it down a lot", "what's the volume" |
 | Mute | "mute" (or "mute everything", "silence") mutes every other program, including ones that start later, but not the assistant; "unmute" restores exactly what it muted. Quitting also restores them. (macOS/Linux: the master mute) |
 | Sleep | "sleep", "go to sleep", "put the computer to sleep": answers, then sleeps the PC (not hibernate) |
+| Power | "lock the computer"; "shut down" and "restart" ask first ("Say yes to confirm"; answer "Computer, yes" within 30 seconds); "sleep in 30 minutes", "shut down in an hour" (one-minute warning), "cancel the shutdown" |
+| Alarms | "set an alarm for 7 am", "wake me up at 6:30", "remind me at 5 pm to call Mum", "remind me to take the bins out at 8 tonight", "what alarms do I have", "cancel my alarms". Spoken and shown as a Windows notification when due |
+| Sums and units | "what's 17 times 23", "15 percent of 80", "square root of 2", "2 to the power of 10", "convert 5 miles to kilometres", "how many cups in a litre", "100 fahrenheit in celsius", "100 km/h in mph". Worked out exactly, locally |
+| Notes | "note that the plumber comes Tuesday", "take a note: buy milk", "read my notes", "how many notes do I have". Dated bullets in `~/Documents/HeyComputer/notes.md` (`--notes-file`) |
+| Media | "play", "pause", "next song", "previous track" (media keys, any player); "what's playing" (Windows media controls: Spotify, browsers, ...) |
+| Clipboard | "read my clipboard", "summarise my clipboard" (by the local DeepSeek; spoken when ready) |
+| Windows | "minimise everything", "show the desktop", "switch to Chrome", "close Notepad" (asks the app to close, so unsaved work still prompts) |
+| Find files | "find the file budget", "find files named invoice", "where is my resume file": an Explorer search under your home folder |
+| System | "how much battery is left", "what's the CPU usage", "how much memory am I using", "how much disk space is free", "what's my IP address", "system status" |
+| Dictation | "type this: see you at eight", "type hello world", "press enter": types into the focused window |
+| Screen | "take a screenshot" (saved to the pictures folder); "what's on my screen", "read the error on my screen" (a local vision model: `ollama pull qwen2.5vl:7b`, or `--vision-model`) |
 | Dice (sample plugin) | "roll a die", "roll two dice", "flip a coin" |
 | Pictures | "draw a cat on a skateboard", "make me a picture of a lighthouse at night", "generate an image of Mount Fuji in the snow" (see [Pictures](#pictures)) |
 | Open | "open Explorer", "open my downloads folder", "start Notepad", "open calculator", "open task manager", "go to YouTube", "open example dot com" |
@@ -707,10 +718,14 @@ src/
   Skill.cpp       ISkill registry, SkillSet, enable/disable
   Plugins.cpp     loads plugin DLLs / shared objects
   skills/         one file per built-in skill, each self-registering:
-                  CustomActionSkill (actions.json), Help, Timer, Clock, Weather, Sleep, Volume, Image, Open
+                  CustomActionSkill (actions.json), Help, Dictation, Calc, Alarm, Timer, Notes, Clock,
+                  SystemInfo, Weather, Power, Sleep, Volume, Media, Clipboard, Screen, Image, Windows,
+                  FileSearch, Open; Background.cpp runs slow model calls off the listening loop
   ImageGen.cpp    picture backends: stable-diffusion.cpp (fetched on first use) and A1111/Forge
   Actions.cpp     allowlisted open/launch/search router used by OpenSkill
   Volume.cpp      master volume: Core Audio on Windows, pactl/osascript elsewhere
+  Desktop.cpp     what the desktop skills drive; DesktopWin.cpp: media keys, GSMTC, clipboard,
+                  SendInput typing, window switching, GDI+ screenshots, toasts, power, system figures
   EchoCancel.cpp  Windows Voice Capture DSP: the microphone minus the PC's own output
   BargeIn.cpp     listens for the wake phrase while it talks, to interrupt replies
   Paths.cpp       exe dir and repo root, where hey-computer.json and actions.json live
@@ -725,10 +740,10 @@ src/
   Audio.cpp       miniaudio capture queue, playback, chimes
   Models.cpp      downloads on top of CppLmmModelStore
   Http*.cpp       WinHTTP / libcurl transports
-  Process.cpp     spawn without a shell (CreateProcessW / posix_spawnp)
+  Process.cpp     spawn without a shell (CreateProcessW / posix_spawnp), optionally capturing stdout
   Config.cpp      CLI and options-file parsing
 plugins/          sample C plugin (dice) and hc_add_plugin()
-tests/            GoogleTest suites, one file per component (192 tests, all offline),
+tests/            GoogleTest suites, one file per component (223 tests, all offline),
                   including the plugin loader against the real dice plugin
 docs/             demo GIF, its transcript and the script that renders it
 actions.example.json     sample actions.json (copy to the repo root; git-ignored)

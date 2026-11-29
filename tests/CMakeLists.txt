@@ -7,12 +7,15 @@ add_executable(hc_tests
     AssistantTests.cpp
     AcknowledgerTests.cpp
     AudioTests.cpp
+    CalcTests.cpp
     AnthropicTests.cpp
     ConfigTests.cpp
     CustomActionsTests.cpp
+    DesktopSkillsTests.cpp
     HttpTests.cpp
     ImageTests.cpp
     ModelsTests.cpp
+    NotesTests.cpp
     OllamaTests.cpp
     PathsTests.cpp
     PluginTests.cpp

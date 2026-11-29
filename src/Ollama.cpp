@@ -130,4 +130,40 @@ std::expected<ChatReply, std::string> OllamaClient::Ask(std::string_view userTex
     return reply;
 }
 
+std::expected<std::string, std::string> OllamaAskOnce(const OllamaOptions& options, std::string_view prompt,
+                                                      const std::vector<std::string>& imagesBase64) {
+    json messages = json::array();
+    if (!options.systemPrompt.empty()) messages.push_back({{"role", "system"}, {"content", options.systemPrompt}});
+    json user{{"role", "user"}, {"content", prompt}};
+    if (!imagesBase64.empty()) user["images"] = imagesBase64;
+    messages.push_back(std::move(user));
+    json body{{"model", options.model},
+              {"messages", std::move(messages)},
+              {"stream", false},
+              {"options", {{"num_ctx", options.numCtx}}},
+              {"think", false}};
+
+    const std::array<Header, 1> headers{{{"content-type", "application/json"}}};
+    const std::string url = options.baseUrl + "/api/chat";
+    auto response = HttpPost(url, headers, body.dump(), options.timeout);
+    if (response && response->status == 400 && response->body.find("think") != std::string::npos) {
+        body.erase("think");  // not a reasoning model
+        response = HttpPost(url, headers, body.dump(), options.timeout);
+    }
+    if (!response) {
+        return std::unexpected(std::format("cannot reach Ollama at {} ({})", options.baseUrl, response.error()));
+    }
+    if (response->status != 200) {
+        auto err = json::parse(response->body, nullptr, false);
+        const std::string detail =
+            !err.is_discarded() && err.contains("error") ? err.value("error", "") : response->body.substr(0, 300);
+        return std::unexpected(std::format("Ollama HTTP {}: {}", response->status, detail));
+    }
+    auto parsed = json::parse(response->body, nullptr, false);
+    if (parsed.is_discarded()) return std::unexpected("Ollama returned invalid JSON");
+    auto reply = OllamaClient::ParseResponse(parsed);
+    if (!reply) return std::unexpected(reply.error());
+    return reply->text;
+}
+
 }  // namespace hc

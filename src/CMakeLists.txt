@@ -22,6 +22,7 @@ add_library(hc_core STATIC
     BargeIn.cpp
     Anthropic.cpp
     Config.cpp
+    Desktop.cpp
     EchoCancel.cpp
     Http.cpp
     ImageGen.cpp
@@ -40,9 +41,10 @@ add_library(hc_core STATIC
     ${HC_HEADERS}
 )
 if(WIN32)
-    target_sources(hc_core PRIVATE HttpWinHttp.cpp)
+    target_sources(hc_core PRIVATE HttpWinHttp.cpp DesktopWin.cpp)
     # msdmo/dmoguids/wmcodecdspuuid/strmiids/uuid: the Voice Capture DSP (echo cancellation)
-    target_link_libraries(hc_core PUBLIC winhttp shell32 ole32 msdmo dmoguids wmcodecdspuuid strmiids uuid powrprof)
+    target_link_libraries(hc_core PUBLIC winhttp shell32 ole32 msdmo dmoguids wmcodecdspuuid strmiids uuid powrprof
+        gdiplus iphlpapi ws2_32)  # gdiplus/iphlpapi/ws2_32: screenshots and local addresses (DesktopWin.cpp)
     target_compile_definitions(hc_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
 else()
     target_sources(hc_core PRIVATE HttpCurl.cpp)
