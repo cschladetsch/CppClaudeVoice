@@ -102,9 +102,12 @@ function Test-PortBusy([int]$P) {
 function Open-Browser([string]$Address) {
     if ($NoBrowser) { return }
     try {
-        if ($onWindows) { Start-Process $Address }
-        elseif ($IsMacOS) { & open $Address }
-        elseif (Test-CommandExists 'xdg-open') { & xdg-open $Address *> $null }
+        # Straight to the OS (ShellExecute on Windows, open/xdg-open elsewhere).
+        # Start-Process would first look the URL up as a command, which sets
+        # off "not found" handlers in some shells.
+        $info = [System.Diagnostics.ProcessStartInfo]::new($Address)
+        $info.UseShellExecute = $true
+        $null = [System.Diagnostics.Process]::Start($info)
     } catch {
         Write-Host "Open $Address in your browser." -ForegroundColor Yellow
     }
