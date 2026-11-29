@@ -13,7 +13,7 @@
 namespace hc {
 
 /// Listens for the wake phrase while the assistant is talking, so you can
-/// interrupt it ("Hey Computer, stop" or "Hey Computer, what about
+/// interrupt it ("Computer, stop" or "Computer, what about
 /// tomorrow?"). There's no echo cancellation, so the microphone also hears
 /// the assistant's own voice; it doesn't wait for silence, then, but
 /// transcribes a sliding window of recent audio every `step` and looks for

@@ -88,7 +88,7 @@ TEST(Config, LlmSelection) {
 TEST(Config, WakeWordAndSkills) {
     auto c = Parse({});
     ASSERT_TRUE(c);
-    EXPECT_EQ(c->wakeWords, std::vector<std::string>{"hey computer"});
+    EXPECT_EQ(c->wakeWords, std::vector<std::string>{"computer"});
     EXPECT_TRUE(c->skills);
     EXPECT_EQ(c->units, hc::Units::Auto);
     c = Parse({"--wake-word", "ok jarvis", "--location", "Sydney", "--units", "imperial", "--actions", "a.json",

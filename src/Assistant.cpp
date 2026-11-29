@@ -157,7 +157,7 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
         deadline_ = Now() + config_.commandTimeout;
         return;
     }
-    // "Hey computer, what's the ... [pause]": give them a moment to finish.
+    // "Computer, what's the ... [pause]": give them a moment to finish.
     pending_.assign(pcm.begin(), pcm.end());
     pendingQuestion_ = question;
     Enter(State::Continue);
@@ -179,7 +179,7 @@ std::string Assistant::Question(std::span<const float> pcm) {
 void Assistant::Answer(const std::string& question) {
     std::cout << "You: " << question << '\n' << std::flush;
 
-    if (IsStopCommand(question)) {  // "Hey Computer, stop" (usually after interrupting it)
+    if (IsStopCommand(question)) {  // "Computer, stop" (usually after interrupting it)
         spdlog::info("stopped");
         Resume(false);
         return;

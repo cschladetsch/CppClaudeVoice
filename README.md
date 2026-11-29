@@ -1,6 +1,6 @@
 # CppComputerVoice
 
-An always-on, Alexa-style voice assistant in C++23. Say **"Hey Computer"**
+An always-on, Alexa-style voice assistant in C++23. Say **"Computer"**
 (or any wake phrases you choose), then ask a question or give a command:
 *"what's the weather"*, *"set a timer for ten minutes"*, *"open Explorer"*,
 or anything else. Built-in skills answer live requests themselves (time,
@@ -23,8 +23,8 @@ only the last question reaches DeepSeek. Regenerate with
 flowchart LR
     Mic["Microphone<br/>(miniaudio, 16 kHz)"] --> VAD["Segmenter<br/>energy VAD"]
     VAD -->|utterance| Wake["whisper tiny.en<br/>first 2.5 s"]
-    Wake -->|"'Hey Computer …'"| STT["whisper base.en<br/>full utterance"]
-    Wake -->|"bare 'Hey Computer'"| Chime["chime, wait for question"] --> STT
+    Wake -->|"'Computer …'"| STT["whisper base.en<br/>full utterance"]
+    Wake -->|"bare 'Computer'"| Chime["chime, wait for question"] --> STT
     STT -->|text| Skills{"SkillSet<br/>actions.json, help, timer, clock,<br/>weather, volume, plugins, open"}
     Skills -->|handled| TTS
     Skills -->|no skill matched| LLM{"--llm"}
@@ -47,7 +47,7 @@ flowchart LR
 | Speech to text | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) v1.9.6, `base.en` | Accurate, fully local, CPU or GPU |
 | LLM (default) | DeepSeek `deepseek-r1:8b` via [Ollama](https://ollama.com) `/api/chat`, reasoning off | Local and free; same server and model naming as CppLocalLlmCodeAssist |
 | LLM (`--llm anthropic`) | Anthropic Messages API, `anthropic-opus-5-5`, effort `low` | Raw HTTPS + nlohmann::json (there is no official C++ SDK) |
-| Text to speech | [Piper](https://github.com/rhasspy/piper) `en_US-lessac-medium` (espeak-ng fallback) | Natural local neural voice; release binary downloaded automatically |
+| Text to speech | [Piper](https://github.com/rhasspy/piper) `en_GB-jenny_dioco-medium`, a soft female voice, slightly lower and slower (espeak-ng fallback) | Natural local neural voice; release binary downloaded automatically |
 | Model storage | [CppLmmModelStore](https://github.com/cschladetsch/CppLocalLlmCodeAssist/tree/main/external/CppLmmModelStore) from CppLocalLlmCodeAssist | One shared store for all your local-model tools |
 | HTTPS | WinHTTP on Windows, libcurl elsewhere | No OpenSSL build on Windows; uses the OS cert store and proxy |
 
@@ -66,11 +66,11 @@ sequenceDiagram
     participant L as ChatBackend
     participant P as Speech (Piper)
 
-    U->>M: "Hey Computer, how far is the moon?"
+    U->>M: "Computer, how far is the moon?"
     M->>S: 16 kHz PCM, every 100 ms
     S-->>S: speech onset, pre-roll, hangover
     S->>W: utterance (first 2.5 s)
-    W-->>S: "Hey Computer, how far..."
+    W-->>S: "Computer, how far..."
     Note over W: WakeWordMatcher finds the phrase
     S->>T: whole utterance
     Note over T: SkillSet gets first refusal (weather, timers, open ...)
@@ -91,16 +91,16 @@ sequenceDiagram
 stateDiagram-v2
     [*] --> Idle
     Idle --> Idle: utterance without wake phrase
-    Idle --> Continue: "Hey Computer" + question
+    Idle --> Continue: "Computer" + question
     Continue --> Answering: quiet for --question-silence-ms
     Continue --> Answering: more speech after a pause (appended)
-    Idle --> AwaitQuestion: bare "Hey Computer" (chime + "Yes?")
+    Idle --> AwaitQuestion: bare "Computer" (chime + "Yes?")
     Idle --> Idle: timer fires (announced)
     AwaitQuestion --> Answering: next utterance (ends after --question-silence-ms)
     AwaitQuestion --> Idle: command timeout (falling chime)
-    Answering --> Idle: reply spoken, or "Hey Computer, stop" while speaking
-    Answering --> Continue: "Hey Computer" + question while speaking (barge-in)
-    Answering --> AwaitQuestion: bare "Hey Computer" while speaking
+    Answering --> Idle: reply spoken, or "Computer, stop" while speaking
+    Answering --> Continue: "Computer" + question while speaking (barge-in)
+    Answering --> AwaitQuestion: bare "Computer" while speaking
     Answering --> AwaitQuestion: reply spoken and --follow-up
     Answering --> Idle: "new conversation" clears history
 ```
@@ -108,11 +108,11 @@ stateDiagram-v2
 The wake phrase ends after a short silence (`--silence-ms`, 800 ms) so the
 "Yes?" comes quickly. A question ends only after a longer one
 (`--question-silence-ms`, 1500 ms), so you can stop to think mid-sentence:
-"Hey Computer, what's the ... weather in Paris" is one question. Raise it if
+"Computer, what's the ... weather in Paris" is one question. Raise it if
 you still get cut off.
 
-You can interrupt it while it talks: "Hey Computer, stop" (or "never mind",
-"shut up", "that's enough") stops the reply, and "Hey Computer" with a new
+You can interrupt it while it talks: "Computer, stop" (or "never mind",
+"shut up", "that's enough") stops the reply, and "Computer" with a new
 question stops it and asks that instead.
 
 `--listen-file talk.wav -v` runs a recording through the same pipeline
@@ -327,8 +327,8 @@ export ANTHROPIC_API_KEY=sk-ant-...      # PowerShell: $env:ANTHROPIC_API_KEY="s
 bin/hey-computer --llm anthropic              # or ./r.ps1 --llm anthropic
 ```
 
-Then: *"Hey Computer, what's the tallest mountain in Africa?"* in one breath, or
-*"Hey Computer"*, wait for the rising chime, and ask. A falling chime means it
+Then: *"Computer, what's the tallest mountain in Africa?"* in one breath, or
+*"Computer"*, wait for the rising chime, and ask. A falling chime means it
 gave up waiting. Say *"new conversation"* to clear history; history also
 resets after 10 idle minutes.
 
@@ -336,7 +336,7 @@ Useful options (`hey-computer --help` for all):
 
 | Option | Effect |
 |---|---|
-| `--wake-word "ok jarvis"` | Any one to three words, matched by sound; repeat (or use `\|`) for several |
+| `--wake-word "ok jarvis"` | Any one to three words, matched by sound; repeat (or use `\|`) for several (default `computer`) |
 | `--acks "Yes?\|Go ahead."`, `--no-chime` | What a bare wake word answers with (`none` = chime only) |
 | `--skills timer,clock`, `--disable-skills open`, `--list-skills` | Choose skills |
 | `--plugins DIR` | Plugin directory (default `bin/plugins`) |
@@ -355,6 +355,8 @@ Useful options (`hey-computer --help` for all):
 | `--ollama-model deepseek-r1:14b` | A bigger DeepSeek (any pulled Ollama model works) |
 | `--think` | Let deepseek-r1 reason before answering: better on hard questions, much slower to start speaking |
 | `--llm anthropic`, `--effort medium` | Use Anthropic; deeper answers at higher effort |
+| `--voice en_US-amy-medium` | Another [Piper voice](https://huggingface.co/rhasspy/piper-voices) (default `en_GB-jenny_dioco-medium`, female); it downloads on first use |
+| `--voice-speed 0.9`, `--voice-pitch 0.9` | Slower and deeper (defaults 0.95 and 0.94; 1 = the voice as recorded) |
 | `--tts espeak` / `--tts none` | Robotic but tiny / print only |
 | `--text` | Type questions instead of speaking (no mic or whisper needed) |
 | `--ollama-url http://host:11434` | Use Ollama on another machine |
@@ -371,13 +373,35 @@ wins. Start from [`hey-computer.example.json`](hey-computer.example.json):
 
 ```json
 {
-  "wake-word": ["hey computer", "ok jarvis"],
+  "wake-word": ["computer"],
+  "voice": "en_GB-jenny_dioco-medium",
+  "voice-speed": 0.95,
+  "voice-pitch": 0.94,
   "acks": ["Yes?", "I'm listening.", "Go ahead.", "What's up?"],
   "chime": true,
   "location": "Sydney",
   "disable-skills": ["open"]
 }
 ```
+
+### Wake word
+
+The wake word is **"Computer"**. Change it with `"wake-word"` in
+`hey-computer.json` (or `--wake-word`). It takes one to three words, or a list
+for several at once:
+
+```json
+{ "wake-word": ["computer"] }
+{ "wake-word": ["hey computer"] }
+{ "wake-word": ["computer", "ok jarvis"] }
+```
+
+Names are matched by sound, so whisper's mishearings ("commuter", "compute
+her") still count. A one-word wake word must start what you say, or follow a
+greeting ("hey computer"), a filler ("um, computer") or the end of a
+sentence. So *"Computer, lights"* wakes it and *"my computer is slow"*
+doesn't. A two- or three-word phrase such as `"hey computer"` needs its first
+word, which makes it the stricter choice in a talkative room.
 
 ### Personas and the system prompt
 
@@ -450,7 +474,7 @@ search query or a validated domain name.
 
 ### Pictures
 
-"Hey Computer, draw a fox in the snow" makes the picture locally and for
+"Computer, draw a fox in the snow" makes the picture locally and for
 free, saves it to `~/Pictures/HeyComputer/` (named by date and subject), opens
 it, and says "Here's your picture of a fox in the snow" when it's done. You
 can carry on talking while it draws; it makes one picture at a time.
@@ -618,7 +642,7 @@ models used by CppLocalLlmCodeAssist:
 ```
 <model home>/whisper/ggml-tiny.en.bin
 <model home>/whisper/ggml-base.en.bin
-<model home>/piper-voices/en_US-lessac-medium.onnx(.json)
+<model home>/piper-voices/en_GB-jenny_dioco-medium.onnx(.json)
 <model home>/piper-2023.11.14-2/piper/piper[.exe]
 <model home>/stable-diffusion.cpp/vulkan/.../sd-cli[.exe]   (first picture)
 <model home>/sd-models/sd_turbo-f16-q8_0.gguf             (first picture)
@@ -704,7 +728,7 @@ src/
   Process.cpp     spawn without a shell (CreateProcessW / posix_spawnp)
   Config.cpp      CLI and options-file parsing
 plugins/          sample C plugin (dice) and hc_add_plugin()
-tests/            GoogleTest suites, one file per component (189 tests, all offline),
+tests/            GoogleTest suites, one file per component (192 tests, all offline),
                   including the plugin loader against the real dice plugin
 docs/             demo GIF, its transcript and the script that renders it
 actions.example.json     sample actions.json (copy to the repo root; git-ignored)
@@ -724,8 +748,8 @@ b.ps1 bt.ps1 r.ps1  build / build+test / build+run
   `--echo-test` plays tones and reports how much of them the microphone hears
   with and without it.
 - While it is thinking, the microphone is ignored. While it is speaking, it
-  listens for the wake phrase only: "Hey Computer, stop" cuts the reply off,
-  and "Hey Computer, what about tomorrow?" cuts it off and asks the new question
+  listens for the wake phrase only: "Computer, stop" cuts the reply off,
+  and "Computer, what about tomorrow?" cuts it off and asks the new question
   (`--no-barge-in` turns this off). There's no echo cancellation, so instead of
   waiting for silence it transcribes the last 3 s every 0.75 s and looks for
   the wake phrase, which costs some CPU while it talks. On a laptop with

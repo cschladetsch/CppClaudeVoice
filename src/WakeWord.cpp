@@ -108,6 +108,22 @@ WakeWordMatcher::WakeWordMatcher(std::string_view phrase) {
     }
 }
 
+namespace {
+
+/// What may come just before a one-word wake phrase without it being
+/// ordinary speech ("um, computer", "so computer"). Greetings count too.
+constexpr std::array<std::string_view, 12> kFillers{"um", "umm", "uh", "er", "erm", "so", "oh", "right",
+                                                    "alright", "well", "and", "now"};
+
+bool EndsSentence(std::string_view rawWord) {
+    while (!rawWord.empty() && (rawWord.back() == '"' || rawWord.back() == '\'' || rawWord.back() == ')')) {
+        rawWord.remove_suffix(1);
+    }
+    return !rawWord.empty() && (rawWord.back() == '.' || rawWord.back() == '!' || rawWord.back() == '?');
+}
+
+}  // namespace
+
 bool WakeWordMatcher::IsGreeting(std::string_view w) const {
     // No bare "a": "a computer" is ordinary speech.
     if (std::ranges::contains(kGreetings, w)) return true;
@@ -209,7 +225,15 @@ std::optional<std::pair<std::size_t, WakeWordMatcher::Match>> WakeWordMatcher::F
         const std::string w = NormalizeWord(words[i]);
         if (w.empty()) continue;
         const bool needGreeting = !greeting_.empty();
-        const bool greeted = !needGreeting || (i > 0 && IsGreeting(NormalizeWord(words[i - 1])));
+        bool greeted = false;
+        if (needGreeting) {
+            greeted = i > 0 && IsGreeting(NormalizeWord(words[i - 1]));
+        } else {
+            // A lone name must open the utterance (or a sentence), not sit
+            // inside one: "Computer, lights" yes, "my computer is slow" no.
+            const std::string prev = i > 0 ? NormalizeWord(words[i - 1]) : std::string{};
+            greeted = i == 0 || EndsSentence(words[i - 1]) || IsGreeting(prev) || std::ranges::contains(kFillers, prev);
+        }
 
         if (greeted) {
             // The name may be split by the recogniser: "compute her", "come pewter".
@@ -220,6 +244,10 @@ std::optional<std::pair<std::size_t, WakeWordMatcher::Match>> WakeWordMatcher::F
                 joined += NormalizeWord(words[k]);
                 if (joined.size() > name_.size() + 3) break;
                 if (!SoundsLikeName(joined)) continue;
+                // "Computers are nice" is talk about computers, not to one.
+                if (!needGreeting && !(i > 0 && IsGreeting(NormalizeWord(words[i - 1]))) && joined == name_ + "s") {
+                    continue;
+                }
                 // Exact or known mishearing beats a fuzzy one; ties keep the shorter.
                 const bool known = joined == name_ || std::ranges::contains(aliases_, joined);
                 const std::size_t score = known ? 0 : EditDistance(joined, name_);
@@ -231,10 +259,10 @@ std::optional<std::pair<std::size_t, WakeWordMatcher::Match>> WakeWordMatcher::F
             if (best) return remainderAfter(i > 0 && needGreeting ? i - 1 : i, *best);
         }
         // Run-together forms: "heycomputer", "okcomputer".
-        if (needGreeting) {
+        {  // also for a one-word phrase: "heycomputer" is "hey computer"
             for (std::string_view g : {std::string_view{greeting_}, std::string_view{"hey"}, std::string_view{"hi"},
                                        std::string_view{"hay"}, std::string_view{"ok"}, std::string_view{"okay"}}) {
-                if (w.size() > g.size() + 3 && w.starts_with(g) && SoundsLikeName(std::string_view{w}.substr(g.size()))) {
+                if (!g.empty() && w.size() > g.size() + 3 && w.starts_with(g) && SoundsLikeName(std::string_view{w}.substr(g.size()))) {
                     return remainderAfter(i, i);
                 }
             }

@@ -4,8 +4,8 @@
 
 using hc::WakeWordMatcher;
 
-TEST(WakeWord, DefaultIsHeyComputer) {
-    WakeWordMatcher m;
+TEST(WakeWord, HeyComputerDisplay) {
+    WakeWordMatcher m{"hey computer"};
     EXPECT_EQ(m.Display(), "Hey Computer");
     EXPECT_EQ(m.Name(), "Computer");
 }
@@ -72,6 +72,27 @@ TEST(WakeWord, Configurable) {
     EXPECT_TRUE(jarvis.Find("okay jarvis, lights"));
     EXPECT_TRUE(jarvis.Find("hey jervis"));
     EXPECT_FALSE(jarvis.Find("jarvis"));
+}
+
+TEST(WakeWord, DefaultIsComputer) {
+    EXPECT_EQ(hc::kDefaultWakeWord, "computer");
+    EXPECT_EQ(WakeWordMatcher{}.Display(), "Computer");
+    auto hit = WakeWordMatcher{}.Find("Computer, what time is it?");
+    ASSERT_TRUE(hit);
+    EXPECT_EQ(hit->remainder, "what time is it?");
+}
+
+TEST(WakeWord, SingleWordMustStartTheSentence) {
+    WakeWordMatcher m{"computer"};
+    for (auto s : {"computer lights", "Um, computer, lights", "so computer what's up", "Hey computer, go",
+                   "That's it. Computer, stop.", "heycomputer go", "commuter what time is it"}) {
+        EXPECT_TRUE(m.Find(s)) << s;
+    }
+    for (auto s : {"my computer is slow", "turn the computer off", "I love my new computer.", "a computer",
+                   "is the computer on"}) {
+        EXPECT_FALSE(m.Find(s)) << s;
+    }
+    EXPECT_EQ(m.Find("Um, computer, lights")->remainder, "lights");
 }
 
 TEST(WakeWord, SingleWordNeedsNoGreeting) {

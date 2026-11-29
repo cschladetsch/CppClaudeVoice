@@ -18,7 +18,7 @@
 namespace hc {
 
 std::string Usage() {
-    return R"(hey-computer - say "Hey Computer", then ask a question or give a command.
+    return R"(hey-computer - say "Computer", then ask a question or give a command.
 
 Usage: hey-computer [options]
 
@@ -44,7 +44,7 @@ Anthropic (--llm anthropic; needs ANTHROPIC_API_KEY)
 Wake word and skills
   --config FILE           Options file (default hey-computer.json in the repo root;
                           command line wins)
-  --wake-word PHRASE      One to three words (default "hey computer"); repeat for more,
+  --wake-word PHRASE      One to three words (default "computer"); repeat for more,
                           or separate with |: "hey computer|ok jarvis"
   --location PLACE        Weather location: a city or "lat,lon" (default: detect from IP)
   --units UNITS           auto|metric|imperial (default auto: imperial in the US)
@@ -80,7 +80,7 @@ Speech recognition (whisper.cpp)
   --command-timeout S     Seconds to wait for a question after a bare wake word (default 8)
   --follow-up             After a reply, accept one more question without the wake word
   --no-barge-in           Don't listen for the wake phrase while talking (it normally
-                          stops mid-reply: "Hey Computer, stop")
+                          stops mid-reply: "Computer, stop")
   --device N              Capture device index (see --list-devices)
   --list-devices          List capture devices and exit
   --no-echo-cancel        Use the raw microphone. On Windows it normally cancels whatever
@@ -92,7 +92,10 @@ Speech recognition (whisper.cpp)
 
 Text to speech
   --tts ENGINE            piper|espeak|none (default piper)
-  --voice NAME            Piper voice (default en_US-lessac-medium)
+  --voice NAME            Piper voice (default en_GB-jenny_dioco-medium; any name from
+                          huggingface.co/rhasspy/piper-voices, e.g. en_US-amy-medium)
+  --voice-speed X         Speaking pace, 0.5 to 2 (default 0.95; 1 = the voice's own)
+  --voice-pitch X         Pitch, 0.7 to 1.3 (default 0.94: a little lower; 1 = natural)
   --piper-exe PATH        Use this piper binary instead of downloading one
   --espeak-voice NAME     espeak-ng voice (default en-us)
 
@@ -284,6 +287,8 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
              return {};
          }},
         {"--voice", text(cfg.piperVoice)},
+        {"--voice-speed", number(cfg.voiceSpeed, "--voice-speed")},
+        {"--voice-pitch", number(cfg.voicePitch, "--voice-pitch")},
         {"--piper-exe",
          [&](std::string_view v) -> std::expected<void, std::string> {
              cfg.piperExe = std::filesystem::path{v};
@@ -361,6 +366,8 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     for (const auto& w : cfg.wakeWords) {
         if (auto why = ValidateWakeWord(w); !why.empty()) return std::unexpected(std::format("--wake-word '{}': {}", w, why));
     }
+    if (!(cfg.voiceSpeed >= 0.5f && cfg.voiceSpeed <= 2.0f)) return std::unexpected("--voice-speed must be 0.5 to 2");
+    if (!(cfg.voicePitch >= 0.7f && cfg.voicePitch <= 1.3f)) return std::unexpected("--voice-pitch must be 0.7 to 1.3");
     if (cfg.maxTokens <= 0) return std::unexpected("--max-tokens must be positive");
     if (cfg.threads < 0) return std::unexpected("--threads must be >= 0");
     if (cfg.ollamaContext <= 0) return std::unexpected("--ollama-ctx must be positive");

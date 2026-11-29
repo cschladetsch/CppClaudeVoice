@@ -15,7 +15,7 @@ namespace hc {
 class SpeechToText {
 public:
     virtual ~SpeechToText() = default;
-    /// prompt biases the decoder toward expected vocabulary (e.g. "Hey Computer.").
+    /// prompt biases the decoder toward expected vocabulary (e.g. "Computer.").
     virtual std::expected<std::string, std::string> Transcribe(std::span<const float> pcm,
                                                                std::string_view prompt = {}) = 0;
 };

@@ -36,6 +36,12 @@ public:
     static std::string WhisperUrl(std::string_view name);
     static std::expected<std::string, std::string> PiperVoiceUrl(std::string_view voice);
 
+    /// Newer voice configs on Hugging Face add multi-codepoint phoneme keys
+    /// (diphthongs such as "aɪ") that Piper 2023.11.14-2 cannot load: it
+    /// aborts. Drops those keys in place; the single codepoints stay mapped.
+    /// Returns how many keys were removed.
+    static std::expected<int, std::string> SanitizePiperConfig(const std::filesystem::path& config);
+
     /// <model home>/<storeName>/<fileName>, downloaded from url if missing.
     std::expected<std::filesystem::path, std::string> EnsureFile(std::string_view storeName,
                                                                  std::string_view fileName,

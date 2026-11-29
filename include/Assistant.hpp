@@ -22,13 +22,13 @@ namespace hc {
 
 /// The listen -> wake -> transcribe -> ask -> speak loop.
 ///
-/// While it talks, "Hey Computer …" interrupts the reply (BargeInListener)
-/// and is handled like the start of a new question; "Hey Computer, stop"
+/// While it talks, "Computer …" interrupts the reply (BargeInListener)
+/// and is handled like the start of a new question; "Computer, stop"
 /// just stops.
 ///
-///   Idle ──"hey computer …question"─▶ Continue ─quiet for question-silence─▶ Answer ──skill? ─▶ do it
+///   Idle ──"computer …question"─▶ Continue ─quiet for question-silence─▶ Answer ──skill? ─▶ do it
 ///     │                                  └─more speech: append it ─────────▶ │  └─ else ──▶ LLM
-///     └─"hey computer"─▶ AwaitQuestion ─utterance (question-silence)──────▶ │
+///     └─"computer"─▶ AwaitQuestion ─utterance (question-silence)──────▶ │
 ///                         │ timeout                                          ▼
 ///                         └──────────▶ Idle ◀──────────────────────────── speak reply
 ///
@@ -82,7 +82,7 @@ private:
     Segmenter segmenter_;
     WakePhrases wake_;
     Acknowledger acks_;
-    std::string wakePrompt_;  // whisper initial prompt, e.g. "Hey Computer."
+    std::string wakePrompt_;  // whisper initial prompt, e.g. "Computer."
     std::mutex speakMutex_;
 
     State state_ = State::Idle;

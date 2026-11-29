@@ -1,9 +1,11 @@
 {
   "_readme": "Copy to hey-computer.json in the repository root (next to bin), or pass --config FILE. Keys are the long command-line options without the leading dashes; lists repeat the option; true/false switch flags. Anything given on the command line wins over this file.",
   "wake-word": [
-    "hey computer",
-    "ok computer"
+    "computer"
   ],
+  "voice": "en_GB-jenny_dioco-medium",
+  "voice-speed": 0.95,
+  "voice-pitch": 0.94,
   "acks": [
     "Yes?",
     "I'm listening.",

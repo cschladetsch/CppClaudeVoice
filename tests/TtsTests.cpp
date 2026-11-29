@@ -2,6 +2,10 @@
 
 #include <gtest/gtest.h>
 
+#include "TestUtil.hpp"
+
+#include <cstdint>
+#include <fstream>
 #include <mutex>
 #include <vector>
 
@@ -74,4 +78,34 @@ TEST(Speech, SilentEngineAcceptsAnything) {
     hc::SilentSpeech speech;
     EXPECT_TRUE(speech.Say("Nothing will be heard."));
     EXPECT_TRUE(speech.Say(""));
+}
+
+namespace {
+
+std::uint32_t WavRate(const std::filesystem::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    unsigned char h[44];
+    in.read(reinterpret_cast<char*>(h), 44);
+    return h[24] | h[25] << 8 | h[26] << 16 | static_cast<std::uint32_t>(h[27]) << 24;
+}
+
+}  // namespace
+
+TEST(ScaleWavPitch, RelabelsTheSampleRate) {
+    hc::test::TempDir dir;
+    const auto wav = dir.path() / "a.wav";
+    {
+        // 44-byte header: 22050 Hz, mono, 16-bit, then 4 samples.
+        const unsigned char header[44] = {'R', 'I', 'F', 'F', 44, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ',
+                                          16,  0,   0,   0,   1,  0, 1, 0, 0x22, 0x56, 0, 0, 0x44, 0xac, 0, 0,
+                                          2,   0,   16,  0,   'd', 'a', 't', 'a', 8, 0, 0, 0};
+        std::ofstream out(wav, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(header), 44);
+        out.write("\0\0\0\0\0\0\0\0", 8);
+    }
+    ASSERT_EQ(WavRate(wav), 22050u);
+    ASSERT_TRUE(hc::ScaleWavPitch(wav, 0.94));
+    EXPECT_EQ(WavRate(wav), 20727u);
+    EXPECT_EQ(std::filesystem::file_size(wav), 52u);
+    EXPECT_FALSE(hc::ScaleWavPitch(dir.path() / "missing.wav", 0.9));
 }

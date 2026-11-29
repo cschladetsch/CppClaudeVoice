@@ -58,6 +58,24 @@ TEST_F(ModelsTest, BadVoiceNameIsRejectedBeforeAnyDownload) {
     EXPECT_FALSE(models.EnsurePiperVoice("lessac"));
 }
 
+TEST_F(ModelsTest, PiperConfigDropsMultiCodepointPhonemes) {
+    const auto config = dir_.path() / "voice.onnx.json";
+    std::ofstream{config, std::ios::binary}
+        << R"({"audio":{"sample_rate":22050},"phoneme_id_map":{"a":[14],"ɪ":[74],"aɪ":[161],"X":[1],"x":[2]}})";
+    auto removed = hc::ModelManager::SanitizePiperConfig(config);
+    ASSERT_TRUE(removed) << removed.error();
+    EXPECT_EQ(*removed, 1);
+
+    std::ifstream in{config};
+    const std::string text{std::istreambuf_iterator<char>{in}, {}};
+    EXPECT_EQ(text.find("a\xC9\xAA\""), std::string::npos);  // "aɪ" gone
+    EXPECT_NE(text.find("\"\xC9\xAA\""), std::string::npos);  // "ɪ" kept
+    EXPECT_NE(text.find("\"X\""), std::string::npos);
+    EXPECT_NE(text.find("22050"), std::string::npos);
+
+    EXPECT_EQ(*hc::ModelManager::SanitizePiperConfig(config), 0);  // idempotent
+}
+
 TEST(ModelUrls, Whisper) {
     EXPECT_EQ(hc::ModelManager::WhisperUrl("base.en"),
               "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin");

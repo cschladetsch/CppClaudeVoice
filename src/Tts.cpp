@@ -6,6 +6,8 @@
 #include <spdlog/spdlog.h>
 
 #include <array>
+#include <cmath>
+#include <cstdint>
 #include <cctype>
 #include <condition_variable>
 #include <deque>
@@ -164,27 +166,33 @@ std::expected<void, std::string> WriteText(const fs::path& file, const std::stri
 
 class PiperSpeech final : public Speech {
 public:
-    PiperSpeech(fs::path exe, ModelManager::PiperVoice voice, bool verbose)
-        : exe_(std::move(exe)), voice_(std::move(voice)), verbose_(verbose) {}
+    PiperSpeech(fs::path exe, ModelManager::PiperVoice voice, double speed, double pitch, bool verbose)
+        : exe_(std::move(exe)), voice_(std::move(voice)), speed_(speed), pitch_(pitch), verbose_(verbose) {}
 
 protected:
     std::expected<void, std::string> Render(const std::string& sentence, const fs::path& wav) override {
         fs::path txt = wav;
         txt.replace_extension(".txt");
         if (auto ok = WriteText(txt, sentence); !ok) return ok;
-        const std::array<std::string, 7> argv{exe_.string(), "--model", voice_.model.string(), "--config",
-                                              voice_.config.string(), "--output_file", wav.string()};
+        // length_scale > 1 is slower. The pitch shift slows it too, so leave that part out.
+        const double lengthScale = pitch_ / speed_;
+        const std::array<std::string, 9> argv{exe_.string(),          "--model",       voice_.model.string(),
+                                              "--config",             voice_.config.string(), "--output_file",
+                                              wav.string(),           "--length_scale", std::format("{:.3f}", lengthScale)};
         auto rc = RunProcess(argv, {.stdinFile = txt, .quiet = !verbose_});
         std::error_code ec;
         fs::remove(txt, ec);
         if (!rc) return std::unexpected(rc.error());
         if (*rc != 0) return std::unexpected(std::format("piper exited with {}", *rc));
+        if (pitch_ != 1.0) return ScaleWavPitch(wav, pitch_);
         return {};
     }
 
 private:
     fs::path exe_;
     ModelManager::PiperVoice voice_;
+    double speed_;
+    double pitch_;
     bool verbose_;
 };
 
@@ -213,6 +221,44 @@ private:
 
 }  // namespace
 
+std::expected<void, std::string> ScaleWavPitch(const fs::path& wav, double factor) {
+    std::fstream f(wav, std::ios::binary | std::ios::in | std::ios::out);
+    if (!f) return std::unexpected(std::format("cannot open {}", wav.string()));
+    char riff[12];
+    if (!f.read(riff, 12) || std::string_view{riff, 4} != "RIFF" || std::string_view{riff + 8, 4} != "WAVE") {
+        return std::unexpected(std::format("{} is not a WAV file", wav.string()));
+    }
+    auto le32 = [](const unsigned char* p) {
+        return static_cast<std::uint32_t>(p[0]) | static_cast<std::uint32_t>(p[1]) << 8 |
+               static_cast<std::uint32_t>(p[2]) << 16 | static_cast<std::uint32_t>(p[3]) << 24;
+    };
+    for (;;) {  // find the "fmt " chunk
+        unsigned char head[8];
+        if (!f.read(reinterpret_cast<char*>(head), 8)) return std::unexpected(std::format("{}: no fmt chunk", wav.string()));
+        const std::uint32_t size = le32(head + 4);
+        if (std::string_view{reinterpret_cast<char*>(head), 4} != "fmt ") {
+            f.seekg(size + (size & 1u), std::ios::cur);
+            continue;
+        }
+        if (size < 16) return std::unexpected(std::format("{}: bad fmt chunk", wav.string()));
+        const auto at = f.tellg();
+        unsigned char fmt[16];
+        if (!f.read(reinterpret_cast<char*>(fmt), 16)) return std::unexpected(std::format("{}: bad fmt chunk", wav.string()));
+        const std::uint32_t rate = le32(fmt + 4);
+        const std::uint32_t blockAlign = static_cast<std::uint32_t>(fmt[12]) | static_cast<std::uint32_t>(fmt[13]) << 8;
+        const auto newRate = static_cast<std::uint32_t>(std::lround(rate * factor));
+        const std::uint32_t byteRate = newRate * blockAlign;
+        for (int i = 0; i < 4; ++i) {
+            fmt[4 + i] = static_cast<unsigned char>(newRate >> (8 * i));
+            fmt[8 + i] = static_cast<unsigned char>(byteRate >> (8 * i));
+        }
+        f.seekp(at);
+        f.write(reinterpret_cast<const char*>(fmt), 16);
+        if (!f) return std::unexpected(std::format("cannot write {}", wav.string()));
+        return {};
+    }
+}
+
 std::expected<std::unique_ptr<Speech>, std::string> MakeSpeech(const Config& config, ModelManager& models) {
     switch (config.tts) {
         case TtsEngine::None:
@@ -230,8 +276,10 @@ std::expected<std::unique_ptr<Speech>, std::string> MakeSpeech(const Config& con
                 if (!fetched) return std::unexpected(fetched.error());
                 exe = *fetched;
             }
-            spdlog::info("tts: piper {} with voice {}", exe.string(), config.piperVoice);
-            return std::make_unique<PiperSpeech>(std::move(exe), std::move(*voice), config.verbose);
+            spdlog::info("tts: piper {} with voice {} (speed {}, pitch {})", exe.string(), config.piperVoice,
+                         config.voiceSpeed, config.voicePitch);
+            return std::make_unique<PiperSpeech>(std::move(exe), std::move(*voice), config.voiceSpeed,
+                                                 config.voicePitch, config.verbose);
         }
     }
     return std::unexpected("unknown TTS engine");

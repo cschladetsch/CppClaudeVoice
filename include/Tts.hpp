@@ -54,6 +54,11 @@ protected:
 
 std::expected<std::unique_ptr<Speech>, std::string> MakeSpeech(const Config& config, ModelManager& models);
 
+/// Lowers (factor < 1) or raises the pitch of a PCM WAV file by relabelling
+/// its sample rate, the way a record played slow sounds deeper. It also
+/// changes the pace by the same factor.
+std::expected<void, std::string> ScaleWavPitch(const std::filesystem::path& wav, double factor);
+
 /// Strips markdown and symbols a TTS engine would read out literally.
 std::string SpeakableText(std::string_view text);
 /// Splits into sentences, merging fragments that are too short to sound natural.

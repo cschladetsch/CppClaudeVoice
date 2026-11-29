@@ -8,13 +8,15 @@
 
 namespace hc {
 
-inline constexpr std::string_view kDefaultWakeWord = "hey computer";
+inline constexpr std::string_view kDefaultWakeWord = "computer";
 
-/// Spots the wake phrase ("Hey Computer" by default) in a whisper transcript.
-/// Small models mishear names ("hey compuer", "hey, compute her", "hey
-/// commuter"), so the name is matched fuzzily, across up to three words,
-/// and must follow a greeting ("hey", "hi", "ok", ...) unless the phrase is
-/// a single word.
+/// Spots the wake phrase ("Computer" by default) in a whisper transcript.
+/// Small models mishear names ("compuer", "compute her", "commuter"), so the
+/// name is matched fuzzily, across up to three words. A two- or three-word
+/// phrase ("hey computer") needs its greeting ("hey", "hi", "ok", ...). A
+/// one-word phrase must start what was said, or follow a greeting, a filler
+/// ("um", "so") or the end of a sentence: "Computer, lights" and "hey
+/// computer" wake it, "my computer is slow" doesn't.
 class WakeWordMatcher {
 public:
     struct Match {
@@ -33,7 +35,7 @@ public:
     [[nodiscard]] bool SoundsLikeName(std::string_view normalizedWord) const;
     [[nodiscard]] bool IsGreeting(std::string_view normalizedWord) const;
 
-    /// "Hey Computer" - for prompts and messages.
+    /// "Computer" / "Hey Computer" - for prompts and messages.
     [[nodiscard]] const std::string& Display() const { return display_; }
     /// "Computer" - how the assistant introduces its own replies.
     [[nodiscard]] const std::string& Name() const { return displayName_; }

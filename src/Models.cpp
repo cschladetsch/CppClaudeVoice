@@ -5,12 +5,15 @@
 #include "Process.hpp"
 
 #include <ModelStore.hpp>
+#include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
 #include <array>
 #include <chrono>
 #include <format>
+#include <fstream>
 #include <iostream>
+#include <vector>
 
 namespace hc {
 namespace fs = std::filesystem;
@@ -132,7 +135,42 @@ std::expected<ModelManager::PiperVoice, std::string> ModelManager::EnsurePiperVo
     if (!model) return std::unexpected(model.error());
     auto config = EnsureFile("piper-voices", std::format("{}.onnx.json", voice), *url + ".json");
     if (!config) return std::unexpected(config.error());
+    if (auto removed = SanitizePiperConfig(*config); !removed) {
+        spdlog::warn("could not check {}: {}", config->string(), removed.error());
+    } else if (*removed > 0) {
+        spdlog::info("removed {} multi-codepoint phonemes from {} (unsupported by piper {})", *removed,
+                     config->filename().string(), kPiperRelease);
+    }
     return PiperVoice{.model = *model, .config = *config};
+}
+
+std::expected<int, std::string> ModelManager::SanitizePiperConfig(const fs::path& config) {
+    nlohmann::json json;
+    {
+        std::ifstream in{config, std::ios::binary};
+        if (!in) return std::unexpected(std::format("cannot open {}", config.string()));
+        json = nlohmann::json::parse(in, nullptr, false);
+    }
+    if (json.is_discarded()) return std::unexpected(std::format("{} is not valid JSON", config.string()));
+    auto map = json.find("phoneme_id_map");
+    if (map == json.end() || !map->is_object()) return 0;
+
+    const auto codepoints = [](const std::string& s) {
+        int n = 0;
+        for (unsigned char c : s) n += (c & 0xC0) != 0x80;
+        return n;
+    };
+    std::vector<std::string> drop;
+    for (const auto& [key, _] : map->items()) {
+        if (codepoints(key) != 1) drop.push_back(key);
+    }
+    if (drop.empty()) return 0;
+    for (const auto& key : drop) map->erase(key);
+
+    std::ofstream out{config, std::ios::binary | std::ios::trunc};
+    if (!out) return std::unexpected(std::format("cannot write {}", config.string()));
+    out << json.dump(2);
+    return static_cast<int>(drop.size());
 }
 
 std::expected<fs::path, std::string> ModelManager::EnsurePiperExecutable() {

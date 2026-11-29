@@ -66,7 +66,7 @@ struct Config {
     bool serverFallbacks = true;
 
     // Wake word and skills
-    std::vector<std::string> wakeWords{"hey computer"};  // --wake-word, repeatable
+    std::vector<std::string> wakeWords{"computer"};  // --wake-word / "wake-word" in hey-computer.json
     std::string location;            // weather: place name or "lat,lon"; "" = detect from IP
     Units units = Units::Auto;
     std::optional<std::filesystem::path> actionsFile;  // default <repo>/actions.json
@@ -97,12 +97,12 @@ struct Config {
     std::string sttModel = "base.en";
     int threads = 0;                 // 0 = pick from hardware_concurrency
     float vadThreshold = 0.0f;       // 0 = adaptive noise floor
-    std::chrono::milliseconds silenceHangover{800};   // ends a wake phrase ("hey computer")
+    std::chrono::milliseconds silenceHangover{800};   // ends a wake phrase ("computer")
     std::chrono::milliseconds questionSilence{1500};  // ends a question: people pause mid-sentence
     std::chrono::seconds commandTimeout{8};
     std::chrono::seconds maxUtterance{20};
     bool followUp = false;           // keep listening without the wake word after a reply
-    bool bargeIn = true;             // "Hey Computer" while it talks interrupts it
+    bool bargeIn = true;             // "Computer" while it talks interrupts it
     bool echoCancel = true;          // Windows: cancel the PC's own speaker output from the mic
     bool echoTest = false;           // --echo-test: measure it, then exit
     int captureDevice = -1;          // -1 = system default
@@ -111,7 +111,9 @@ struct Config {
 
     // Text to speech
     TtsEngine tts = TtsEngine::Piper;
-    std::string piperVoice = "en_US-lessac-medium";
+    std::string piperVoice = "en_GB-jenny_dioco-medium";  // soft, warm British female
+    float voiceSpeed = 0.95f;  // --voice-speed: 1 = the voice's own pace, below 1 slower
+    float voicePitch = 0.94f;  // --voice-pitch: 1 = natural, below 1 lower (and a little slower)
     std::optional<std::filesystem::path> piperExe;
     std::string espeakVoice = "en-us";
 
