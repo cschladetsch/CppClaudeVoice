@@ -135,6 +135,38 @@ void Microphone::Flush() {
 }
 
 // ---------------------------------------------------------------------------
+// Silent keep-alive output
+
+struct SilentStream::Impl {
+    ma_device device{};
+    bool deviceInit = false;
+    static void OnData(ma_device*, void* output, const void*, ma_uint32 frames) {
+        std::fill_n(static_cast<float*>(output), frames, 0.0f);
+    }
+    ~Impl() {
+        if (deviceInit) ma_device_uninit(&device);
+    }
+};
+
+SilentStream::SilentStream(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+SilentStream::~SilentStream() = default;
+
+std::expected<std::unique_ptr<SilentStream>, std::string> SilentStream::Open() {
+    auto impl = std::make_unique<Impl>();
+    ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
+    cfg.playback.format = ma_format_f32;
+    cfg.playback.channels = 1;
+    cfg.sampleRate = 48000;
+    cfg.dataCallback = &Impl::OnData;
+    if (auto r = ma_device_init(nullptr, &cfg, &impl->device); r != MA_SUCCESS) {
+        return std::unexpected(MaError("opening speaker", r));
+    }
+    impl->deviceInit = true;
+    if (auto r = ma_device_start(&impl->device); r != MA_SUCCESS) return std::unexpected(MaError("starting speaker", r));
+    return std::unique_ptr<SilentStream>{new SilentStream(std::move(impl))};
+}
+
+// ---------------------------------------------------------------------------
 // Recorded input
 
 std::vector<float> Resample(std::span<const float> pcm, std::uint32_t from, std::uint32_t to) {
@@ -153,8 +185,13 @@ std::vector<float> Resample(std::span<const float> pcm, std::uint32_t from, std:
     return out;
 }
 
-AudioFile::AudioFile(std::vector<float> pcm16k, bool realTime) : pcm_(std::move(pcm16k)), realTime_(realTime) {
-    pcm_.resize(pcm_.size() + kCaptureRate * 4, 0.0f);  // trailing silence ends the last utterance
+AudioFile::AudioFile(std::vector<float> pcm16k, bool realTime) : realTime_(realTime) {
+    // The segmenter takes its first half second as room noise, so lead in
+    // with silence (recordings often start talking at once); trailing silence
+    // ends the last utterance.
+    pcm_.assign(kLeadIn, 0.0f);
+    pcm_.insert(pcm_.end(), pcm16k.begin(), pcm16k.end());
+    pcm_.resize(pcm_.size() + kCaptureRate * 4, 0.0f);
 }
 
 std::expected<std::unique_ptr<AudioFile>, std::string> AudioFile::Load(const std::filesystem::path& file) {

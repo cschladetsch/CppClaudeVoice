@@ -1,3 +1,4 @@
+#include "EchoCancel.hpp"
 #include "Assistant.hpp"
 #include "Audio.hpp"
 #include "Anthropic.hpp"
@@ -122,6 +123,8 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    if (config.echoTest) return hc::RunEchoTest(config.captureDevice);
+
     if (config.listDevices) {
         auto devices = hc::ListCaptureDevices();
         if (!devices) return Fail(devices.error());
@@ -178,9 +181,22 @@ int main(int argc, char** argv) {
             if (!file) return Fail(file.error());
             source = std::move(*file);
         } else {
-            auto mic = hc::Microphone::Open(config.captureDevice);
-            if (!mic) return Fail(mic.error());
-            source = std::move(*mic);
+            if (config.echoCancel && config.captureDevice < 0) {
+                if (auto aec = hc::EchoCancelledMicrophone::Open()) {
+                    source = std::move(*aec);
+                } else {
+#if defined(_WIN32)
+                    spdlog::warn("echo cancellation unavailable, using the plain microphone: {}", aec.error());
+#endif
+                }
+            } else if (config.echoCancel) {
+                spdlog::info("--device given: echo cancellation only works with the default microphone, so it's off");
+            }
+            if (!source) {
+                auto mic = hc::Microphone::Open(config.captureDevice);
+                if (!mic) return Fail(mic.error());
+                source = std::move(*mic);
+            }
         }
         hc::Transcriber& wakeModel = wake ? *wake : *stt;
         hc::Assistant{config, **llm, skills, voice, hc::Assistant::Ears{.mic = *source, .wake = wakeModel, .stt = *stt, .now = {}}}

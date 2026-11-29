@@ -65,6 +65,10 @@ TEST(VolumeRequest, Parses) {
     EXPECT_LT(hc::ParseVolumeRequest("Turn the volume down.")->level, 0.0f);
     EXPECT_FLOAT_EQ(hc::ParseVolumeRequest("turn it down a lot")->level, -0.2f);
     EXPECT_EQ(hc::ParseVolumeRequest("mute")->kind, Kind::Mute);
+    for (auto s : {"mute everything", "mute the computer", "mute all sound", "silence", "mute it"}) {
+        EXPECT_EQ(hc::ParseVolumeRequest(s)->kind, Kind::Mute) << s;
+    }
+    EXPECT_EQ(hc::ParseVolumeRequest("unmute everything")->kind, Kind::Unmute);
     EXPECT_EQ(hc::ParseVolumeRequest("unmute the sound")->kind, Kind::Unmute);
     EXPECT_EQ(hc::ParseVolumeRequest("what's the volume")->kind, Kind::Query);
 
@@ -89,7 +93,11 @@ TEST(VolumeSkill, SetsAndReports) {
     EXPECT_EQ(skill.Handle("turn it down a lot"), "Volume down to 2.");
     EXPECT_EQ(skill.Handle("volume 35 percent"), "Volume set to 35 percent.");
     EXPECT_EQ(skill.Handle("what's the volume"), "The volume is 35 percent.");
+    #if defined(_WIN32)
+    EXPECT_EQ(skill.Handle("mute"), "Okay, everything else is muted.");
+#else
     EXPECT_EQ(skill.Handle("mute"), "Muted.");
+#endif
     EXPECT_TRUE(vol->muted);
     EXPECT_EQ(skill.Handle("what's the volume"), "The volume is 35 percent, and muted.");
     EXPECT_EQ(skill.Handle("unmute"), "Sound is back on.");

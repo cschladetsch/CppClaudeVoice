@@ -216,7 +216,7 @@ TEST(AudioFile, ResamplesAndPadsWithSilence) {
     EXPECT_EQ(file.Read(milliseconds{100}).size(), 1600u);
     std::size_t rest = 0;
     while (!file.Finished()) rest += file.Read(milliseconds{100}).size();
-    EXPECT_EQ(rest, hc::kCaptureRate * 4u);
+    EXPECT_EQ(rest, hc::AudioFile::kLeadIn + hc::kCaptureRate * 4u);
 }
 
 }  // namespace

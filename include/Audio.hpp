@@ -47,6 +47,22 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+/// Keeps the default speaker open, playing silence, for as long as it lives.
+/// The Windows echo canceller needs an active output stream to listen to.
+class SilentStream {
+public:
+    static std::expected<std::unique_ptr<SilentStream>, std::string> Open();
+    ~SilentStream();
+    SilentStream(const SilentStream&) = delete;
+    SilentStream& operator=(const SilentStream&) = delete;
+
+    struct Impl;
+
+private:
+    explicit SilentStream(std::unique_ptr<Impl> impl);
+    std::unique_ptr<Impl> impl_;
+};
+
 /// Plays back recorded audio as if it were the microphone (--listen-file):
 /// each Read hands over the next `timeout` worth of samples, at real-time
 /// pace unless realTime is false. Flush drops nothing, so the file simply
@@ -61,6 +77,8 @@ public:
     std::vector<float> Read(std::chrono::milliseconds timeout) override;
     void Flush() override {}
     [[nodiscard]] bool Finished() const override { return pos_ >= pcm_.size(); }
+
+    static constexpr std::size_t kLeadIn = kCaptureRate;  // 1 s of silence before the recording
 
 private:
     std::vector<float> pcm_;

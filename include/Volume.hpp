@@ -16,6 +16,9 @@ public:
     [[nodiscard]] virtual std::expected<float, std::string> Get() = 0;
     [[nodiscard]] virtual std::expected<void, std::string> Set(float level) = 0;
     [[nodiscard]] virtual std::expected<bool, std::string> Muted() = 0;
+    /// Windows: mutes every other program (and ones that start later) but not
+    /// this one, so the assistant can still talk; unmuting restores them.
+    /// Elsewhere: the master mute.
     [[nodiscard]] virtual std::expected<void, std::string> SetMuted(bool muted) = 0;
 };
 

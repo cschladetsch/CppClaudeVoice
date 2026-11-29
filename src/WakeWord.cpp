@@ -258,7 +258,10 @@ bool IsResetCommand(std::string_view text) {
 
 namespace hc {
 
-bool IsStopCommand(std::string_view text) {
+namespace {
+
+/// Lower-case words only, without polite lead-ins and trailers.
+std::string CommandWords(std::string_view text) {
     std::string norm;
     for (char c : text) {
         const auto u = static_cast<unsigned char>(c);
@@ -273,9 +276,16 @@ bool IsStopCommand(std::string_view text) {
     for (std::string_view lead : {"okay ", "ok ", "please ", "just ", "oh "}) {
         if (words.starts_with(lead)) words.erase(0, lead.size());
     }
-    for (std::string_view tail : {" please", " now", " thanks", " thank you"}) {
+    for (std::string_view tail : {" please", " now", " thanks", " thank you", " for now", " for a while"}) {
         if (words.ends_with(tail)) words.erase(words.size() - tail.size());
     }
+    return words;
+}
+
+}  // namespace
+
+bool IsStopCommand(std::string_view text) {
+    const std::string words = CommandWords(text);
     static constexpr std::array<std::string_view, 15> kPhrases{
         "stop",        "stop it",     "stop talking", "cancel",     "never mind", "nevermind", "shut up", "be quiet",
         "quiet",       "enough",      "that's enough", "that's all", "forget it",  "nothing",   "hush"};

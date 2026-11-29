@@ -83,6 +83,10 @@ Speech recognition (whisper.cpp)
                           stops mid-reply: "Hey Computer, stop")
   --device N              Capture device index (see --list-devices)
   --list-devices          List capture devices and exit
+  --no-echo-cancel        Use the raw microphone. On Windows it normally cancels whatever
+                          the PC plays through its speakers (replies, music, video)
+  --echo-test             Play tones and report how much of them the mic hears, with and
+                          without echo cancellation, then exit
   --listen-file FILE      Listen to a recording (WAV/MP3/FLAC) instead of the microphone,
                           then exit; with -v it shows what each utterance was heard as
 
@@ -296,6 +300,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     bool noChime = false;
     bool noOpenImage = false;
     bool noBargeIn = false;
+    bool noEchoCancel = false;
     const std::map<std::string_view, bool*> flags{
         {"--no-fallbacks", nullptr},  // handled below (inverted)
         {"--no-skills", &noSkills},
@@ -303,6 +308,8 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--no-chime", &noChime},
         {"--no-open-image", &noOpenImage},
         {"--no-barge-in", &noBargeIn},
+        {"--no-echo-cancel", &noEchoCancel},
+        {"--echo-test", &cfg.echoTest},
         {"--follow-up", &cfg.followUp},
         {"--think", &cfg.think},
         {"--list-devices", &cfg.listDevices},
@@ -344,6 +351,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     if (noChime) cfg.chime = false;
     if (noOpenImage) cfg.openImages = false;
     if (noBargeIn) cfg.bargeIn = false;
+    if (noEchoCancel) cfg.echoCancel = false;
     if (cfg.imageSteps < 1 || cfg.imageSteps > 150) return std::unexpected("--image-steps must be 1 to 150");
     if (cfg.imageSize < 64 || cfg.imageSize > 2048 || cfg.imageSize % 64 != 0) {
         return std::unexpected("--image-size must be a multiple of 64 from 64 to 2048");
@@ -377,7 +385,7 @@ std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_
         const std::string flag = "--" + key;
         if (value.is_boolean()) {
             // Options that default on are turned off with --no-<key>; the rest default off.
-            const bool defaultsOn = key == "chime" || key == "skills" || key == "fallbacks" || key == "open-image" || key == "barge-in";
+            const bool defaultsOn = key == "chime" || key == "skills" || key == "fallbacks" || key == "open-image" || key == "barge-in" || key == "echo-cancel";
             if (value.get<bool>()) {
                 if (!defaultsOn) out.push_back(flag);
             } else if (defaultsOn) {

@@ -61,12 +61,17 @@ std::optional<VolumeRequest> ParseVolumeRequest(std::string_view request) {
     const float step = aLot ? 2 * kStep : kStep;
     const bool aboutSound = AnyWord(n, {"volume", "sound", "audio", "speakers", "it"});
 
-    if (OneOf(n, {"unmute", "unmute the sound", "unmute the volume", "unmute audio", "unmute the audio", "sound on",
-                  "turn the sound on", "turn the sound back on"})) {
+    // Mute is the system's master output: everything the computer plays.
+    if (OneOf(n, {"unmute", "unmute it", "unmute the sound", "unmute sound", "unmute the volume", "unmute audio",
+                  "unmute the audio", "unmute everything", "unmute the computer", "unmute the pc", "unmute all",
+                  "unmute the speakers", "unmute the speaker", "sound on", "turn the sound on",
+                  "turn the sound back on"})) {
         return VolumeRequest{VolumeRequest::Kind::Unmute};
     }
-    if (OneOf(n, {"mute", "mute the sound", "mute the volume", "mute audio", "mute the audio", "mute the speakers",
-                  "sound off", "turn the sound off", "turn off the sound"})) {
+    if (OneOf(n, {"mute", "mute it", "mute the sound", "mute sound", "mute the volume", "mute audio", "mute the audio",
+                  "mute everything", "mute the computer", "mute the pc", "mute all", "mute all sound",
+                  "mute all audio", "mute the speakers", "mute the speaker", "silence", "sound off",
+                  "turn the sound off", "turn off the sound", "turn off all sound"})) {
         return VolumeRequest{VolumeRequest::Kind::Mute};
     }
     if (OneOf(n, {"louder", "turn it up", "turn up", "volume up", "turn up the volume", "turn the volume up",
@@ -104,7 +109,11 @@ std::optional<std::string> VolumeSkill::Handle(std::string_view request) {
     switch (req->kind) {
         case VolumeRequest::Kind::Mute:
             if (auto ok = volume_->SetMuted(true); !ok) return fail(ok.error());
+#if defined(_WIN32)
+            return "Okay, everything else is muted.";
+#else
             return "Muted.";
+#endif
         case VolumeRequest::Kind::Unmute:
             if (auto ok = volume_->SetMuted(false); !ok) return fail(ok.error());
             return "Sound is back on.";

@@ -103,6 +103,8 @@ struct Config {
     std::chrono::seconds maxUtterance{20};
     bool followUp = false;           // keep listening without the wake word after a reply
     bool bargeIn = true;             // "Hey Computer" while it talks interrupts it
+    bool echoCancel = true;          // Windows: cancel the PC's own speaker output from the mic
+    bool echoTest = false;           // --echo-test: measure it, then exit
     int captureDevice = -1;          // -1 = system default
     std::optional<std::filesystem::path> listenFile;  // --listen-file: a recording instead of the mic
     bool listDevices = false;

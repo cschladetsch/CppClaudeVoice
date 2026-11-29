@@ -436,7 +436,9 @@ flowchart TD
 | Timers and reminders | "set a timer for 10 minutes", "a 90 second timer", "remind me in 20 minutes to check the oven", "how much time is left", "cancel the timer" |
 | Clock | "what time is it", "what's the date", "what day is it" |
 | Weather | "what's the weather", "will it rain tomorrow", "weather in Paris on Friday", "how cold is it outside", "do I need an umbrella" |
-| Volume | "set the volume to 3" (out of 10), "volume 40 percent", "louder", "turn it down a lot", "mute", "unmute", "what's the volume" |
+| Volume | "set the volume to 3" (out of 10), "volume 40 percent", "louder", "turn it down a lot", "what's the volume" |
+| Mute | "mute" (or "mute everything", "silence") mutes every other program, including ones that start later, but not the assistant; "unmute" restores exactly what it muted. Quitting also restores them. (macOS/Linux: the master mute) |
+| Sleep | "sleep", "go to sleep", "put the computer to sleep": answers, then sleeps the PC (not hibernate) |
 | Dice (sample plugin) | "roll a die", "roll two dice", "flip a coin" |
 | Pictures | "draw a cat on a skateboard", "make me a picture of a lighthouse at night", "generate an image of Mount Fuji in the snow" (see [Pictures](#pictures)) |
 | Open | "open Explorer", "open my downloads folder", "start Notepad", "open calculator", "open task manager", "go to YouTube", "open example dot com" |
@@ -681,10 +683,11 @@ src/
   Skill.cpp       ISkill registry, SkillSet, enable/disable
   Plugins.cpp     loads plugin DLLs / shared objects
   skills/         one file per built-in skill, each self-registering:
-                  CustomActionSkill (actions.json), Help, Timer, Clock, Weather, Volume, Image, Open
+                  CustomActionSkill (actions.json), Help, Timer, Clock, Weather, Sleep, Volume, Image, Open
   ImageGen.cpp    picture backends: stable-diffusion.cpp (fetched on first use) and A1111/Forge
   Actions.cpp     allowlisted open/launch/search router used by OpenSkill
   Volume.cpp      master volume: Core Audio on Windows, pactl/osascript elsewhere
+  EchoCancel.cpp  Windows Voice Capture DSP: the microphone minus the PC's own output
   BargeIn.cpp     listens for the wake phrase while it talks, to interrupt replies
   Paths.cpp       exe dir and repo root, where hey-computer.json and actions.json live
   Acknowledger.cpp  random, never-repeating "Yes?" replies
@@ -701,7 +704,7 @@ src/
   Process.cpp     spawn without a shell (CreateProcessW / posix_spawnp)
   Config.cpp      CLI and options-file parsing
 plugins/          sample C plugin (dice) and hc_add_plugin()
-tests/            GoogleTest suites, one file per component (186 tests, all offline),
+tests/            GoogleTest suites, one file per component (189 tests, all offline),
                   including the plugin loader against the real dice plugin
 docs/             demo GIF, its transcript and the script that renders it
 actions.example.json     sample actions.json (copy to the repo root; git-ignored)
@@ -714,6 +717,12 @@ b.ps1 bt.ps1 r.ps1  build / build+test / build+run
 - Wake spotting runs whisper on every utterance's first 2.5 s, which costs
   roughly 50–150 ms of CPU per utterance with `tiny.en`. It only runs when the
   VAD hears something, but a TV in the room will keep it busy.
+- **Echo cancellation (Windows):** the microphone goes through the Windows
+  Voice Capture DSP, the echo canceller Windows uses for calls, so it doesn't
+  hear what the PC plays: its own replies, music or video. It needs the default
+  microphone (`--device` turns it off), `--no-echo-cancel` turns it off, and
+  `--echo-test` plays tones and reports how much of them the microphone hears
+  with and without it.
 - While it is thinking, the microphone is ignored. While it is speaking, it
   listens for the wake phrase only: "Hey Computer, stop" cuts the reply off,
   and "Hey Computer, what about tomorrow?" cuts it off and asks the new question
