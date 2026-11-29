@@ -99,7 +99,7 @@ Text to speech
   --voice-speed X         Speaking pace, 0.5 to 2 (default 0.95; 1 = the voice's own)
   --voice-pitch X         Pitch, 0.7 to 1.3 (default 0.94: a little lower; 1 = natural)
   --piper-exe PATH        Use this piper binary instead of downloading one
-  --espeak-voice NAME     espeak-ng voice (default en-us)
+  --espeak-voice NAME     espeak-ng voice (default en-us+f3, female)
 
 Other
   --model-home DIR        Model store root (sets DEEPSEEK_MODEL_HOME for ModelStore)

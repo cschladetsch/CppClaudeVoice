@@ -117,7 +117,7 @@ struct Config {
     float voiceSpeed = 0.95f;  // --voice-speed: 1 = the voice's own pace, below 1 slower
     float voicePitch = 0.94f;  // --voice-pitch: 1 = natural, below 1 lower (and a little slower)
     std::optional<std::filesystem::path> piperExe;
-    std::string espeakVoice = "en-us";
+    std::string espeakVoice = "en-us+f3";  // female variant
 
     // Storage / misc
     std::optional<std::filesystem::path> modelHome;
