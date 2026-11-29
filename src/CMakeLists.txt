@@ -31,6 +31,7 @@ add_library(hc_core STATIC
     Ollama.cpp
     Plugins.cpp
     Process.cpp
+    Refiner.cpp
     Segmenter.cpp
     Skill.cpp
     Stt.cpp

@@ -190,12 +190,34 @@ void Assistant::Answer(const std::string& question) {
         Resume(false);
         return;
     }
-    if (config_.skills) {
-        if (auto said = skills_.Handle(question)) {
-            std::cout << wake_.Primary().Name() << ": " << *said << '\n' << std::flush;
-            Say(*said);
-            Resume(config_.followUp);
-            return;
+    auto trySkills = [&](const std::string& request) {
+        if (!config_.skills) return false;
+        auto said = skills_.Handle(request);
+        if (!said) return false;
+        std::cout << wake_.Primary().Name() << ": " << *said << '\n' << std::flush;
+        Say(*said);
+        Resume(config_.followUp);
+        return true;
+    };
+    if (trySkills(question)) return;
+
+    // No skill understood it as heard: tidy it up and try again.
+    std::string request = question;
+    if (refine_) {
+        if (auto tidy = refine_(question)) {
+            request = std::move(*tidy);
+            std::cout << "  (understood as: " << request << ")\n" << std::flush;
+            if (IsStopCommand(request)) {
+                Resume(false);
+                return;
+            }
+            if (IsResetCommand(request)) {
+                llm_.Reset();
+                Say("Okay, starting a new conversation.");
+                Resume(false);
+                return;
+            }
+            if (trySkills(request)) return;
         }
     }
     if (lastExchange_ != Clock::time_point{} && Clock::now() - lastExchange_ > config_.conversationTimeout) {
@@ -203,7 +225,7 @@ void Assistant::Answer(const std::string& question) {
         llm_.Reset();
     }
 
-    auto reply = llm_.Ask(question);
+    auto reply = llm_.Ask(request);
     lastExchange_ = Clock::now();
     if (!reply) {
         spdlog::error("{}", reply.error());

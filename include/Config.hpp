@@ -84,6 +84,8 @@ struct Config {
     std::string imageBuild = "auto";    // sd.cpp release build: auto, avx2, vulkan, cuda12, ...
     int imageSteps = 1;                 // SD-Turbo needs just one
     int imageSize = 512;
+    bool refine = true;       // tidy up what was heard with a local model before acting on it
+    std::string refineModel;  // --refine-model; "" = the --ollama-model
     std::optional<std::filesystem::path> notesFile;  // default ~/Documents/HeyComputer/notes.md
     std::string visionModel = "qwen2.5vl:7b";        // Ollama model for "what's on my screen"
     std::optional<std::filesystem::path> imageDir;  // default ~/Pictures/HeyComputer

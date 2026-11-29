@@ -55,6 +55,11 @@ public:
     /// Text-mode loop: reads questions from stdin.
     void RunText(const std::atomic<bool>& stop);
 
+    /// Tidies a request no skill understood before it is tried again and
+    /// then asked of the LLM (Refiner); nullopt keeps the original.
+    using RefineFn = std::function<std::optional<std::string>(std::string_view heard)>;
+    void SetRefiner(RefineFn refine) { refine_ = std::move(refine); }
+
 private:
     enum class State { Idle, AwaitQuestion, Continue };
 
@@ -91,6 +96,7 @@ private:
     std::vector<float> pending_;   // Continue: the speech so far (wake phrase + question)
     std::string pendingQuestion_;  // and what it was heard as
     std::optional<BargeInListener::Heard> bargedIn_;  // set when the last Say was interrupted
+    RefineFn refine_;
 };
 
 }  // namespace hc

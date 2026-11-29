@@ -81,6 +81,10 @@ Speech recognition (whisper.cpp)
                           (default 1500)
   --command-timeout S     Seconds to wait for a question after a bare wake word (default 8)
   --follow-up             After a reply, accept one more question without the wake word
+  --no-refine             Act on exactly what whisper heard. Normally a local model tidies it
+                          first (mishearings, "um"s, loose commands) when no skill understands it
+  --refine-model NAME     Ollama model for that (default: the --ollama-model; a small one such
+                          as qwen2.5:3b answers faster)
   --no-barge-in           Don't listen for the wake phrase while talking (it normally
                           stops mid-reply: "Computer, stop")
   --device N              Capture device index (see --list-devices)
@@ -294,6 +298,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
              return {};
          }},
         {"--vision-model", text(cfg.visionModel)},
+        {"--refine-model", text(cfg.refineModel)},
         {"--voice", text(cfg.piperVoice)},
         {"--voice-speed", number(cfg.voiceSpeed, "--voice-speed")},
         {"--voice-pitch", number(cfg.voicePitch, "--voice-pitch")},
@@ -314,6 +319,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     bool noOpenImage = false;
     bool noBargeIn = false;
     bool noEchoCancel = false;
+    bool noRefine = false;
     const std::map<std::string_view, bool*> flags{
         {"--no-fallbacks", nullptr},  // handled below (inverted)
         {"--no-skills", &noSkills},
@@ -322,6 +328,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--no-open-image", &noOpenImage},
         {"--no-barge-in", &noBargeIn},
         {"--no-echo-cancel", &noEchoCancel},
+        {"--no-refine", &noRefine},
         {"--echo-test", &cfg.echoTest},
         {"--follow-up", &cfg.followUp},
         {"--think", &cfg.think},
@@ -365,6 +372,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     if (noOpenImage) cfg.openImages = false;
     if (noBargeIn) cfg.bargeIn = false;
     if (noEchoCancel) cfg.echoCancel = false;
+    if (noRefine) cfg.refine = false;
     if (cfg.imageSteps < 1 || cfg.imageSteps > 150) return std::unexpected("--image-steps must be 1 to 150");
     if (cfg.imageSize < 64 || cfg.imageSize > 2048 || cfg.imageSize % 64 != 0) {
         return std::unexpected("--image-size must be a multiple of 64 from 64 to 2048");
@@ -400,7 +408,7 @@ std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_
         const std::string flag = "--" + key;
         if (value.is_boolean()) {
             // Options that default on are turned off with --no-<key>; the rest default off.
-            const bool defaultsOn = key == "chime" || key == "skills" || key == "fallbacks" || key == "open-image" || key == "barge-in" || key == "echo-cancel";
+            const bool defaultsOn = key == "chime" || key == "skills" || key == "fallbacks" || key == "open-image" || key == "barge-in" || key == "echo-cancel" || key == "refine";
             if (value.get<bool>()) {
                 if (!defaultsOn) out.push_back(flag);
             } else if (defaultsOn) {

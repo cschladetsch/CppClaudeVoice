@@ -5,6 +5,7 @@
 #include "Config.hpp"
 #include "Models.hpp"
 #include "Ollama.hpp"
+#include "Refiner.hpp"
 #include "Skill.hpp"
 #include "Stt.hpp"
 #include "Tts.hpp"
@@ -172,8 +173,14 @@ int main(int argc, char** argv) {
     for (const auto& ack : config.acknowledgements) {
         if (auto ok = voice.Prepare(ack); !ok) spdlog::warn("preparing '{}': {}", ack, ok.error());
     }
+    auto refiner = hc::MakeRefiner(config);
+    auto refine = [&refiner](std::string_view heard) -> std::optional<std::string> {
+        return refiner ? refiner->Refine(heard) : std::nullopt;
+    };
     if (config.textMode) {
-        hc::Assistant{config, **llm, skills, voice, std::nullopt}.RunText(g_stop);
+        hc::Assistant assistant{config, **llm, skills, voice, std::nullopt};
+        assistant.SetRefiner(refine);
+        assistant.RunText(g_stop);
     } else {
         std::unique_ptr<hc::AudioSource> source;
         if (config.listenFile) {
@@ -199,8 +206,10 @@ int main(int argc, char** argv) {
             }
         }
         hc::Transcriber& wakeModel = wake ? *wake : *stt;
-        hc::Assistant{config, **llm, skills, voice, hc::Assistant::Ears{.mic = *source, .wake = wakeModel, .stt = *stt, .now = {}}}
-            .Run(g_stop);
+        hc::Assistant assistant{config, **llm, skills, voice,
+                                hc::Assistant::Ears{.mic = *source, .wake = wakeModel, .stt = *stt, .now = {}}};
+        assistant.SetRefiner(refine);
+        assistant.Run(g_stop);
     }
     std::cout << "\nBye.\n";
     return 0;

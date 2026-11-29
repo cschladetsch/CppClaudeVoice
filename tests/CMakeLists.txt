@@ -20,6 +20,7 @@ add_executable(hc_tests
     PathsTests.cpp
     PluginTests.cpp
     ProcessTests.cpp
+    RefinerTests.cpp
     SegmenterTests.cpp
     SkillsTests.cpp
     SleepTests.cpp

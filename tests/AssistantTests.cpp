@@ -131,10 +131,13 @@ struct Rig {
         return c;
     }();
 
+    hc::Assistant::RefineFn refine;
+
     std::vector<std::string> Run() {
         const std::atomic<bool> stop{false};
         hc::Assistant assistant{config, llm, skills, speech,
                                 hc::Assistant::Ears{.mic = script, .wake = stt, .stt = stt, .now = [this] { return now; }}};
+        if (refine) assistant.SetRefiner(refine);
         assistant.Run(stop);
         return llm.asked;
     }
@@ -295,6 +298,65 @@ TEST(BargeIn, StopCommands) {
     for (auto s : {"stop the timer", "what's a bus stop", "cancel my timer", "tell me about quiet places"}) {
         EXPECT_FALSE(hc::IsStopCommand(s)) << s;
     }
+}
+
+
+// --- tidying up what was heard ---------------------------------------------
+
+class TurnDownSkill final : public hc::ISkill {
+public:
+    std::string_view Name() const override { return "test-volume"; }
+    std::optional<std::string> Handle(std::string_view request) override {
+        if (request == "turn it down") return std::string{"Turned down."};
+        return std::nullopt;
+    }
+};
+
+TEST(Refine, TidiedQuestionGoesToTheLlm) {
+    Rig r;
+    std::vector<std::string> refined;
+    r.refine = [&](std::string_view heard) -> std::optional<std::string> {
+        refined.emplace_back(heard);
+        return std::string{"what time is it"};
+    };
+    r.script.Say("hey computer um what what time is it", milliseconds{2000}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"what time is it"});
+    EXPECT_EQ(refined, std::vector<std::string>{"um what what time is it"});
+}
+
+TEST(Refine, TidiedCommandGoesToTheSkill) {
+    Rig r;
+    r.config.skills = true;
+    r.skills.Add(std::make_unique<TurnDownSkill>(), 10);
+    int calls = 0;
+    r.refine = [&](std::string_view) -> std::optional<std::string> {
+        ++calls;
+        return std::string{"turn it down"};
+    };
+    r.script.Say("hey computer uh make it a bit quieter", milliseconds{2000}).Pause(milliseconds{3000});
+    EXPECT_TRUE(r.Run().empty());  // the skill answered; the LLM was never asked
+    EXPECT_EQ(calls, 1);
+}
+
+TEST(Refine, SkippedWhenASkillUnderstandsTheWordsAsHeard) {
+    Rig r;
+    r.config.skills = true;
+    r.skills.Add(std::make_unique<TurnDownSkill>(), 10);
+    int calls = 0;
+    r.refine = [&](std::string_view) -> std::optional<std::string> {
+        ++calls;
+        return std::nullopt;
+    };
+    r.script.Say("hey computer turn it down", milliseconds{1500}).Pause(milliseconds{3000});
+    EXPECT_TRUE(r.Run().empty());
+    EXPECT_EQ(calls, 0);
+}
+
+TEST(Refine, NothingBetterKeepsWhatWasHeard) {
+    Rig r;
+    r.refine = [](std::string_view) -> std::optional<std::string> { return std::nullopt; };
+    r.script.Say("hey computer tell me a joke", milliseconds{1800}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"tell me a joke"});
 }
 
 }  // namespace

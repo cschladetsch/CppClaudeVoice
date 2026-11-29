@@ -351,6 +351,7 @@ Useful options (`hey-computer --help` for all):
 | `--stt-model small.en` | More accurate transcription (any ggml whisper model name) |
 | `--wake-model base.en` | Use the same model for both stages (loaded once) |
 | `--vad-threshold 0.02` | Fixed speech threshold if the adaptive one misbehaves in a noisy room |
+| `--no-refine`, `--refine-model qwen2.5:3b` | Act on exactly what whisper heard, or tidy it with a smaller, faster model (see [Tidying up what it heard](#tidying-up-what-it-heard)) |
 | `--follow-up` | After a reply, take one more question without the wake word |
 | `--ollama-model deepseek-r1:14b` | A bigger DeepSeek (any pulled Ollama model works) |
 | `--think` | Let deepseek-r1 reason before answering: better on hard questions, much slower to start speaking |
@@ -377,12 +378,36 @@ wins. Start from [`hey-computer.example.json`](hey-computer.example.json):
   "voice": "en_GB-jenny_dioco-medium",
   "voice-speed": 0.95,
   "voice-pitch": 0.94,
+  "refine": true,
   "acks": ["Yes?", "I'm listening.", "Go ahead.", "What's up?"],
   "chime": true,
   "location": "Sydney",
   "disable-skills": ["open"]
 }
 ```
+
+### Tidying up what it heard
+
+Whisper mishears, and people say "um, can you, like, make it a bit quieter".
+When no skill understands the words exactly as heard, a local model tidies
+them up first: it fixes obvious mishearings, drops fillers and false starts,
+and rewrites loose commands into the wording the skills know. Then the skills
+get a second try, and only after that does the LLM answer. The console
+shows what it made of it:
+
+```
+You: um, can you, like, skip this one, I don't like it
+  (understood as: next song)
+Computer: Skipping.
+```
+
+Exact commands skip this step and cost nothing extra. Questions *about*
+things stay questions ("how do I shut down Linux?" is never turned into a
+shutdown), and if the model answers instead of rewriting, or Ollama is
+unreachable, the original words are used. It uses your `ollama-model`
+(already loaded, so no model swap); set `"refine-model": "qwen2.5:3b"` for a
+faster small model if you have the VRAM for both, or `"refine": false` to
+turn it off.
 
 ### Wake word
 
@@ -743,7 +768,7 @@ src/
   Process.cpp     spawn without a shell (CreateProcessW / posix_spawnp), optionally capturing stdout
   Config.cpp      CLI and options-file parsing
 plugins/          sample C plugin (dice) and hc_add_plugin()
-tests/            GoogleTest suites, one file per component (223 tests, all offline),
+tests/            GoogleTest suites, one file per component (231 tests, all offline),
                   including the plugin loader against the real dice plugin
 docs/             demo GIF, its transcript and the script that renders it
 actions.example.json     sample actions.json (copy to the repo root; git-ignored)
