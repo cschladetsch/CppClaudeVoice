@@ -116,4 +116,15 @@ SkillSet BuildSkills(const Config& config, FetchFn fetch = DefaultFetch(), Clock
 /// For --list-skills: built-ins and plugins, with priority and on/off.
 std::string DescribeSkills(const Config& config);
 
+/// One row of --list-skills: every built-in skill and plugin, on or off.
+struct SkillListing {
+    int priority = 50;
+    std::string name;
+    std::string description;
+    std::string origin;  // "built-in" or the plugin's file name
+    bool enabled = true;
+};
+/// In the order they are asked (lower priority first). Loads the plugins to read them.
+std::vector<SkillListing> ListSkills(const Config& config);
+
 }  // namespace hc

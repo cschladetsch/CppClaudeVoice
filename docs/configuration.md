@@ -101,6 +101,16 @@ a `hey-computer.json` key.
 | `vision-model` | `qwen2.5vl:7b` | Ollama model for "what's on my screen" |
 | `image-*`, `open-image` | | [Pictures](skills.md#pictures) |
 
+**Web page** ([web.md](web.md))
+
+| Option | Default | Effect |
+|---|---|---|
+| `serve` | off | Serve the web page alongside voice or `--text` mode |
+| `web-only` | off | Serve only the page: no microphone or console (what `./web.ps1` runs) |
+| `web-port` | `8766` | Its port (`0` picks a free one) |
+| `web-host` | `127.0.0.1` | Its address; anything but loopback lets your network use the assistant with no sign-in |
+| `web-root` | `web/dist` | Where the built page is |
+
 **Speech**
 
 | Option | Default | Effect |

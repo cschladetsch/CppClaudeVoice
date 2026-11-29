@@ -6,3 +6,7 @@ out/
 .vs/
 .vscode/
 CMakeUserPresets.json
+
+# The web page (./web.ps1 installs and builds these)
+web/node_modules/
+web/dist/

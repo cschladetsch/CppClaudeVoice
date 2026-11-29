@@ -3,7 +3,8 @@
 How a spoken request becomes an answer: the audio path, the listener state
 machine, how a request is routed between skills, the tidy-up model and the
 LLM, and how replies are spoken. For the skills themselves see
-[skills.md](skills.md); for settings see [configuration.md](configuration.md).
+[skills.md](skills.md); for settings see [configuration.md](configuration.md);
+for the web page and its API see [web.md](web.md).
 
 - [The big picture](#the-big-picture)
 - [Audio in: echo cancellation, the VAD and wake spotting](#audio-in)

@@ -60,6 +60,42 @@ public:
     using RefineFn = std::function<std::optional<std::string>(std::string_view heard)>;
     void SetRefiner(RefineFn refine) { refine_ = std::move(refine); }
 
+    /// Something that happened, for the web page: "you" (a question, source
+    /// voice/text/web), "understood" (the tidied or merged request), "reply"
+    /// (source skill/llm/reset/error), "announce" (a timer, a finished
+    /// picture), "stopped", and "state" (text thinking/speaking/ready).
+    struct Event {
+        std::string type;
+        std::string text;
+        std::string source;
+        std::string who;  // "Computer", "DeepSeek"
+    };
+    /// Called from whichever thread the event happens on.
+    using EventFn = std::function<void(const Event&)>;
+    void SetEventSink(EventFn sink);
+
+    /// How a request was answered.
+    struct Response {
+        enum class Kind { Stop, Reset, Skill, Llm, Error };
+        Kind kind = Kind::Skill;
+        std::string text;          // what to say (may hold [[lang:...]] voice markup)
+        std::string understoodAs;  // the tidied or follow-up request, if it changed
+    };
+    /// Routes a request: routines, skills, follow-ups, the tidy-up model,
+    /// then the LLM. Thread-safe; speaks nothing.
+    Response Respond(const std::string& question);
+    /// A request from the web page: reported like a spoken one, and spoken
+    /// on this PC too if `speak`. A leading wake phrase is ignored.
+    Response Ask(std::string_view text, bool speak);
+    /// Says text on this PC (no barge-in).
+    void Speak(std::string_view text);
+    void StopSpeaking();
+    void NewConversation();
+    /// No microphone or console: just announce timers until stop (--web-only).
+    void RunServer(const std::atomic<bool>& stop);
+    /// The name replies are shown under ("Computer", "DeepSeek").
+    [[nodiscard]] std::string Speaker(const Response& r) const;
+
 private:
     enum class State { Idle, AwaitQuestion, Continue };
 
@@ -68,6 +104,9 @@ private:
 
     void OnUtterance(std::span<const float> pcm);
     void Answer(const std::string& question);
+    /// Prints a response to the console and emits its events.
+    void Report(const Response& r);
+    void Emit(Event event) const;
     void Say(std::string_view text);
     void Cue(std::initializer_list<float> hz);
     /// The wake chime (if on) plus a short spoken "Yes?" so you know it heard.
@@ -92,6 +131,9 @@ private:
     Acknowledger acks_;
     std::string wakePrompt_;  // whisper initial prompt, e.g. "Computer."
     std::mutex speakMutex_;
+    std::mutex answerMutex_;  // Respond: the voice loop and the web page may ask at once
+    mutable std::mutex eventsMutex_;  // the sink is swapped while other threads emit
+    EventFn events_;
 
     State state_ = State::Idle;
     Clock::time_point deadline_{};

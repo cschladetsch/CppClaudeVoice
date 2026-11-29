@@ -41,6 +41,7 @@ add_library(hc_core STATIC
     Utterance.cpp
     Volume.cpp
     WakeWord.cpp
+    WebServer.cpp
     ${HC_HEADERS}
 )
 if(WIN32)
@@ -62,6 +63,8 @@ target_link_libraries(hc_core PUBLIC
     whisper
     hc_miniaudio
     Threads::Threads)
+# httplib stays private: only WebServer.cpp includes it (it pulls in <windows.h>/winsock).
+target_link_libraries(hc_core PRIVATE hc_httplib)
 target_compile_features(hc_core PUBLIC cxx_std_23)
 hc_warnings(hc_core)
 if(WIN32)

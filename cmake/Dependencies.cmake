@@ -120,6 +120,23 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(hc_miniaudio PUBLIC m)
 endif()
 
+# --- cpp-httplib (the web page's local HTTP server; header only) -------------
+# The same version CppLocalLlmCodeAssist's chat server uses. Plain HTTP on
+# 127.0.0.1 only, so no OpenSSL.
+FetchContent_Declare(httplib
+    GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
+    GIT_TAG v0.18.1
+    GIT_SHALLOW TRUE
+    UPDATE_DISCONNECTED TRUE
+    SOURCE_SUBDIR _populate_only)
+FetchContent_MakeAvailable(httplib)
+add_library(hc_httplib INTERFACE)
+target_include_directories(hc_httplib SYSTEM INTERFACE ${httplib_SOURCE_DIR})
+target_link_libraries(hc_httplib INTERFACE Threads::Threads)
+if(WIN32)
+    target_link_libraries(hc_httplib INTERFACE ws2_32 crypt32)
+endif()
+
 # --- HTTPS -------------------------------------------------------------------
 # Windows uses WinHTTP (ships with the OS, uses the system cert store and
 # proxy settings), everywhere else libcurl.

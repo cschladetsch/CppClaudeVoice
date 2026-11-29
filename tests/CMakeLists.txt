@@ -31,8 +31,9 @@ add_executable(hc_tests
     VolumeTests.cpp
     WakeWordTests.cpp
     WeatherTests.cpp
+    WebServerTests.cpp
 )
-target_link_libraries(hc_tests PRIVATE hc_core hc_skills GTest::gtest_main)
+target_link_libraries(hc_tests PRIVATE hc_core hc_skills hc_httplib GTest::gtest_main)
 # The plugin test loads the sample plugin that the build puts in bin/plugins.
 add_dependencies(hc_tests dice)
 target_compile_definitions(hc_tests PRIVATE HC_TEST_PLUGIN="$<TARGET_FILE:dice>")

@@ -128,6 +128,13 @@ struct Config {
     std::map<std::string, std::string, std::less<>> settings;
     std::string login;  // --login spotify|google: one-time sign-in, then exit
 
+    // Web page (--serve): a local HTTP API plus the React page in web/dist
+    bool serve = false;
+    bool webOnly = false;            // --web-only: the page is the only input (no microphone or stdin)
+    std::string webHost = "127.0.0.1";
+    int webPort = 8766;
+    std::optional<std::filesystem::path> webRoot;  // default <repo>/web/dist
+
     // Storage / misc
     std::optional<std::filesystem::path> modelHome;
     bool downloadOnly = false;

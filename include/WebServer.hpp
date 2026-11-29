@@ -1,0 +1,62 @@
+#pragma once
+
+#include "Assistant.hpp"
+#include "Config.hpp"
+#include "Skill.hpp"
+
+#include <expected>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace hc {
+
+/// The web page's backend (--serve): a small HTTP API on 127.0.0.1 plus
+/// the built React page from web/dist.
+///
+///   GET  /api/status   name, wake words, LLM, model, mode
+///   GET  /api/skills   every skill, in the order they are asked
+///   GET  /api/history  the recent events, oldest first
+///   GET  /api/events   the same events, live (Server-Sent Events)
+///   POST /api/ask      {"text": "...", "speak": false} -> the reply
+///   POST /api/say      {"text": "..."}: say it on this PC
+///   POST /api/stop     stop talking
+///   POST /api/reset    start a new conversation
+///
+/// POSTs must be application/json, any request carrying an Origin must come
+/// from this server's own page (or the Vite dev server on :5173), and on
+/// loopback the Host must be 127.0.0.1, localhost or [::1], so another web
+/// site can't drive this PC or read its history through your browser.
+class WebServer {
+public:
+    struct Info {
+        std::string mode;  // "voice", "text" or "web"
+        std::vector<SkillListing> skills;
+    };
+
+    WebServer(Assistant& assistant, const Config& config, Info info);
+    ~WebServer();
+    WebServer(const WebServer&) = delete;
+    WebServer& operator=(const WebServer&) = delete;
+
+    /// Binds config.webHost:webPort (0 = any free port) and serves on a
+    /// background thread. Also hooks the assistant's events.
+    std::expected<void, std::string> Start();
+    void Stop();
+    [[nodiscard]] int Port() const;
+
+    struct Impl;
+
+private:
+    std::unique_ptr<Impl> impl_;
+};
+
+/// True if a browser Origin header may POST to a server on `port`: this
+/// server's own page, or the Vite dev server on 5173.
+bool AllowedOrigin(std::string_view origin, int port);
+
+/// True if a Host header names this PC's loopback on `port`, so a web site
+/// can't reach the API by pointing its own name at 127.0.0.1.
+bool AllowedHost(std::string_view host, int port);
+
+}  // namespace hc

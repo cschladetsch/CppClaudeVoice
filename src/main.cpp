@@ -1,5 +1,6 @@
 #include "EchoCancel.hpp"
 #include "Assistant.hpp"
+#include "WebServer.hpp"
 #include "Audio.hpp"
 #include "Anthropic.hpp"
 #include "Config.hpp"
@@ -145,7 +146,7 @@ int main(int argc, char** argv) {
 
     // Models first, so --download-only works without an API key or microphone.
     std::unique_ptr<hc::Transcriber> wake, stt;
-    if (!config.textMode || config.downloadOnly) {
+    if ((!config.textMode && !config.webOnly) || config.downloadOnly) {
         auto sttPath = models.EnsureWhisper(config.sttModel);
         if (!sttPath) return Fail(sttPath.error());
         auto wakePath = models.EnsureWhisper(config.wakeModel);
@@ -182,10 +183,31 @@ int main(int argc, char** argv) {
     auto refine = [&refiner](std::string_view heard) -> std::optional<std::string> {
         return refiner ? refiner->Refine(heard) : std::nullopt;
     };
-    if (config.textMode) {
+    // --serve: the web page's API alongside whichever mode runs (--web-only: on its own).
+    std::unique_ptr<hc::WebServer> web;
+    auto serve = [&](hc::Assistant& assistant, std::string mode) -> bool {
+        if (!config.serve) return true;
+        web = std::make_unique<hc::WebServer>(assistant, config,
+                                              hc::WebServer::Info{.mode = std::move(mode), .skills = hc::ListSkills(config)});
+        if (auto ok = web->Start(); !ok) {
+            spdlog::error("web page: {}", ok.error());
+            web.reset();
+            return false;
+        }
+        return true;
+    };
+    if (config.webOnly) {
         hc::Assistant assistant{config, **llm, skills, voice, std::nullopt};
         assistant.SetRefiner(refine);
+        if (!serve(assistant, "web")) return 1;
+        assistant.RunServer(g_stop);
+        web->Stop();
+    } else if (config.textMode) {
+        hc::Assistant assistant{config, **llm, skills, voice, std::nullopt};
+        assistant.SetRefiner(refine);
+        if (!serve(assistant, "text")) return 1;
         assistant.RunText(g_stop);
+        if (web) web->Stop();
     } else {
         std::unique_ptr<hc::AudioSource> source;
         if (config.listenFile) {
@@ -214,7 +236,9 @@ int main(int argc, char** argv) {
         hc::Assistant assistant{config, **llm, skills, voice,
                                 hc::Assistant::Ears{.mic = *source, .wake = wakeModel, .stt = *stt, .now = {}}};
         assistant.SetRefiner(refine);
+        if (!serve(assistant, "voice")) return 1;
         assistant.Run(g_stop);
+        if (web) web->Stop();
     }
     std::cout << "\nBye.\n";
     return 0;

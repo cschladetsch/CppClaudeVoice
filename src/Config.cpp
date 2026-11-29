@@ -112,6 +112,14 @@ Skill settings and accounts
   --login SERVICE         spotify|google: sign in once in the browser and print the
                           refresh token to put in hey-computer.json, then exit
 
+Web page (./web.ps1 builds and starts it)
+  --serve                 Also serve the web page and its API at http://127.0.0.1:8766
+  --web-only              Serve the page with no microphone or console input (implies --serve)
+  --web-port N            Port (default 8766)
+  --web-host HOST         Address to listen on (default 127.0.0.1; anything else lets other
+                          machines drive this PC, including your actions.json commands)
+  --web-root DIR          The built page (default web/dist in the repo)
+
 Other
   --model-home DIR        Model folder (default DEEPSEEK_MODEL_HOME, else ~/.models,
                           the folder shared with CppLocalLlmCodeAssist and Ollama)
@@ -338,6 +346,13 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
              cfg.modelHome = std::filesystem::path{v};
              return {};
          }},
+        {"--web-host", text(cfg.webHost)},
+        {"--web-port", number(cfg.webPort, "--web-port")},
+        {"--web-root",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             cfg.webRoot = std::filesystem::path{v};
+             return {};
+         }},
     };
     bool noSkills = false;
     bool noChime = false;
@@ -360,6 +375,8 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--list-devices", &cfg.listDevices},
         {"--download-only", &cfg.downloadOnly},
         {"--text", &cfg.textMode},
+        {"--serve", &cfg.serve},
+        {"--web-only", &cfg.webOnly},
         {"--verbose", &cfg.verbose},
         {"-v", &cfg.verbose},
         {"--help", &cfg.showHelp},
@@ -398,6 +415,8 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     if (noBargeIn) cfg.bargeIn = false;
     if (noEchoCancel) cfg.echoCancel = false;
     if (noRefine) cfg.refine = false;
+    if (cfg.webOnly) cfg.serve = true;
+    if (cfg.webPort <= 0 || cfg.webPort > 65535) return std::unexpected("--web-port must be 1 to 65535");
     if (cfg.imageSteps < 1 || cfg.imageSteps > 150) return std::unexpected("--image-steps must be 1 to 150");
     if (cfg.imageSize < 64 || cfg.imageSize > 2048 || cfg.imageSize % 64 != 0) {
         return std::unexpected("--image-size must be a multiple of 64 from 64 to 2048");

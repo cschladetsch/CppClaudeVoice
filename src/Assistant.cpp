@@ -269,70 +269,52 @@ std::string Assistant::Question(std::span<const float> pcm) {
     return m ? m->remainder : *text;
 }
 
-void Assistant::Answer(const std::string& question) {
-    std::cout << "You: " << question << '\n' << std::flush;
+Assistant::Response Assistant::Respond(const std::string& question) {
+    std::scoped_lock lock{answerMutex_};
+    using Kind = Response::Kind;
 
-    if (IsStopCommand(question)) {  // "Computer, stop" (usually after interrupting it)
-        spdlog::info("stopped");
-        Resume(false);
-        return;
-    }
+    if (IsStopCommand(question)) return {.kind = Kind::Stop};  // "Computer, stop" (usually after interrupting it)
     if (IsResetCommand(question)) {
         llm_.Reset();
-        Say("Okay, starting a new conversation.");
-        Resume(false);
-        return;
+        return {.kind = Kind::Reset, .text = "Okay, starting a new conversation."};
     }
-    auto speakSkill = [&](const std::string& said) {
-        std::cout << wake_.Primary().Name() << ": " << DisplayText(said) << '\n' << std::flush;
-        Say(said);
-        Resume(config_.followUp);
-    };
-    auto trySkills = [&](const std::string& request) {
-        if (!config_.skills) return false;
-        if (auto routine = RunRoutine(request)) {
-            speakSkill(*routine);
-            return true;
-        }
+    auto trySkills = [&](const std::string& request) -> std::optional<std::string> {
+        if (!config_.skills) return std::nullopt;
+        if (auto routine = RunRoutine(request)) return routine;
         auto said = skills_.Handle(request);
-        if (!said) return false;
+        if (!said) return std::nullopt;
         lastSkillRequest_ = request;
         lastSkillAt_ = Clock::now();
-        speakSkill(*said);
-        return true;
+        return said;
     };
-    if (trySkills(question)) return;
+    if (auto said = trySkills(question)) return {.kind = Kind::Skill, .text = std::move(*said)};
 
     // "and tomorrow?" right after a skill answered: ask that skill again with the change.
     if (config_.skills && !lastSkillRequest_.empty() && Clock::now() - lastSkillAt_ < kFollowUpWindow) {
         if (auto merged = MergeFollowUp(lastSkillRequest_, question)) {
             if (auto said = skills_.Handle(*merged)) {
-                std::cout << "  (understood as: " << *merged << ")\n" << std::flush;
                 lastSkillRequest_ = *merged;
                 lastSkillAt_ = Clock::now();
-                speakSkill(*said);
-                return;
+                return {.kind = Kind::Skill, .text = std::move(*said), .understoodAs = *merged};
             }
         }
     }
 
     // No skill understood it as heard: tidy it up and try again.
     std::string request = question;
+    std::string understood;
     if (refine_) {
         if (auto tidy = refine_(question)) {
             request = std::move(*tidy);
-            std::cout << "  (understood as: " << request << ")\n" << std::flush;
-            if (IsStopCommand(request)) {
-                Resume(false);
-                return;
-            }
+            understood = request;
+            if (IsStopCommand(request)) return {.kind = Kind::Stop, .understoodAs = understood};
             if (IsResetCommand(request)) {
                 llm_.Reset();
-                Say("Okay, starting a new conversation.");
-                Resume(false);
-                return;
+                return {.kind = Kind::Reset, .text = "Okay, starting a new conversation.", .understoodAs = understood};
             }
-            if (trySkills(request)) return;
+            if (auto said = trySkills(request)) {
+                return {.kind = Kind::Skill, .text = std::move(*said), .understoodAs = understood};
+            }
         }
     }
     if (lastExchange_ != Clock::time_point{} && Clock::now() - lastExchange_ > config_.conversationTimeout) {
@@ -344,13 +326,102 @@ void Assistant::Answer(const std::string& question) {
     lastExchange_ = Clock::now();
     if (!reply) {
         spdlog::error("{}", reply.error());
-        Say(std::format("Sorry, I couldn't reach {}.", llm_.Name()));
-        Resume(false);
-        return;
+        return {.kind = Kind::Error, .text = std::format("Sorry, I couldn't reach {}.", llm_.Name()), .understoodAs = understood};
     }
-    std::cout << llm_.Name() << ": " << DisplayText(reply->text) << '\n' << std::flush;
-    Say(reply->text);
-    Resume(config_.followUp);
+    return {.kind = Kind::Llm, .text = std::move(reply->text), .understoodAs = understood};
+}
+
+std::string Assistant::Speaker(const Response& r) const {
+    return r.kind == Response::Kind::Llm ? llm_.Name() : wake_.Primary().Name();
+}
+
+void Assistant::Report(const Response& r) {
+    if (!r.understoodAs.empty()) {
+        std::cout << "  (understood as: " << r.understoodAs << ")\n" << std::flush;
+        Emit({.type = "understood", .text = r.understoodAs});
+    }
+    switch (r.kind) {
+        case Response::Kind::Stop:
+            spdlog::info("stopped");
+            Emit({.type = "stopped"});
+            return;
+        case Response::Kind::Skill: Emit({.type = "reply", .text = DisplayText(r.text), .source = "skill", .who = Speaker(r)}); break;
+        case Response::Kind::Llm: Emit({.type = "reply", .text = DisplayText(r.text), .source = "llm", .who = Speaker(r)}); break;
+        case Response::Kind::Reset: Emit({.type = "reply", .text = r.text, .source = "reset", .who = Speaker(r)}); return;
+        case Response::Kind::Error: Emit({.type = "reply", .text = r.text, .source = "error", .who = Speaker(r)}); return;
+    }
+    std::cout << Speaker(r) << ": " << DisplayText(r.text) << '\n' << std::flush;
+}
+
+void Assistant::Answer(const std::string& question) {
+    std::cout << "You: " << question << '\n' << std::flush;
+    Emit({.type = "you", .text = question, .source = ears_ ? "voice" : "text"});
+    Emit({.type = "state", .text = "thinking"});
+    const Response r = Respond(question);
+    Report(r);
+    switch (r.kind) {
+        case Response::Kind::Stop: Resume(false); break;
+        case Response::Kind::Reset:
+        case Response::Kind::Error:
+            Say(r.text);
+            Resume(false);
+            break;
+        case Response::Kind::Skill:
+        case Response::Kind::Llm:
+            Say(r.text);
+            Resume(config_.followUp);
+            break;
+    }
+    Emit({.type = "state", .text = "ready"});
+}
+
+Assistant::Response Assistant::Ask(std::string_view text, bool speak) {
+    std::string question{text};
+    if (const auto m = wake_.Find(question)) question = m->remainder;  // "Computer, ..." typed in full
+    Emit({.type = "you", .text = question, .source = "web"});
+    Emit({.type = "state", .text = "thinking"});
+    Response r = question.empty() ? Response{.kind = Response::Kind::Skill, .text = "Yes?"} : Respond(question);
+    Report(r);
+    if (r.kind == Response::Kind::Stop) {
+        speech_.Interrupt();
+    } else if (speak) {
+        Speak(r.text);
+    }
+    Emit({.type = "state", .text = "ready"});
+    return r;
+}
+
+void Assistant::Speak(std::string_view text) {
+    // From the web page: no barge-in, since the listening loop may be using the microphone.
+    std::scoped_lock lock{speakMutex_};
+    Emit({.type = "state", .text = "speaking"});
+    if (auto ok = speech_.Say(text); !ok) spdlog::error("speech: {}", ok.error());
+}
+
+void Assistant::StopSpeaking() { speech_.Interrupt(); }
+
+void Assistant::NewConversation() {
+    std::scoped_lock lock{answerMutex_};
+    llm_.Reset();
+    lastSkillRequest_.clear();
+}
+
+void Assistant::SetEventSink(EventFn sink) {
+    std::scoped_lock lock{eventsMutex_};
+    events_ = std::move(sink);
+}
+
+void Assistant::Emit(Event event) const {
+    std::scoped_lock lock{eventsMutex_};  // the sink only queues, so holding this is cheap
+    if (events_) events_(event);
+}
+
+void Assistant::RunServer(const std::atomic<bool>& stop) {
+    std::cout << "Serving the web page only (no microphone or console input). Ctrl+C to quit.\n" << std::flush;
+    while (!stop.load()) {
+        Announce();
+        std::this_thread::sleep_for(std::chrono::milliseconds{250});
+    }
 }
 
 std::optional<std::string> Assistant::RunRoutine(const std::string& request) {
@@ -377,6 +448,7 @@ std::optional<std::string> Assistant::RunRoutine(const std::string& request) {
 
 void Assistant::Say(std::string_view text) {
     std::scoped_lock lock{speakMutex_};
+    Emit({.type = "state", .text = "speaking"});
     if (!ears_ || !config_.bargeIn) {
         if (auto ok = speech_.Say(text); !ok) spdlog::error("speech: {}", ok.error());
         return;
@@ -405,6 +477,7 @@ bool Assistant::Announce() {
     const auto lines = skills_.Poll();
     for (const auto& line : lines) {
         std::cout << '\n' << wake_.Primary().Name() << ": " << DisplayText(line) << '\n' << std::flush;
+        Emit({.type = "announce", .text = DisplayText(line), .who = wake_.Primary().Name()});
         if (ears_) Cue({880.0f, 660.0f, 880.0f});
         Say(line);
     }

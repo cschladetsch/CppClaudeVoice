@@ -127,22 +127,24 @@ SkillSet BuildSkills(const Config& config, FetchFn fetch, ClockSource clock) {
     return set;
 }
 
+std::vector<SkillListing> ListSkills(const Config& config) {
+    std::vector<SkillListing> rows;
+    for (const SkillInfo* s : SkillRegistry::All()) {
+        rows.push_back({s->priority, s->name, s->description, "built-in", SkillEnabled(config, s->name)});
+    }
+    for (const auto& p : LoadPlugins(config.pluginDir.value_or(DefaultPluginDir()), config)) {
+        rows.push_back({p.priority, p.name, p.description, p.file.filename().string(), SkillEnabled(config, p.name)});
+    }
+    std::ranges::stable_sort(rows, {}, &SkillListing::priority);
+    return rows;
+}
+
 std::string DescribeSkills(const Config& config) {
     std::string out = "Skills, in the order they are asked (lower priority first):\n";
-    struct Row {
-        int priority;
-        std::string name, description, origin;
-    };
-    std::vector<Row> rows;
-    for (const SkillInfo* s : SkillRegistry::All()) rows.push_back({s->priority, s->name, s->description, "built-in"});
     const auto dir = config.pluginDir.value_or(DefaultPluginDir());
-    for (const auto& p : LoadPlugins(dir, config)) {
-        rows.push_back({p.priority, p.name, p.description, p.file.filename().string()});
-    }
-    std::ranges::stable_sort(rows, {}, &Row::priority);
-    for (const auto& r : rows) {
-        out += std::format("  {:>3}  {:<10} {:<4} {}  [{}]\n", r.priority, r.name,
-                           SkillEnabled(config, r.name) ? "on" : "off", r.description, r.origin);
+    for (const auto& r : ListSkills(config)) {
+        out += std::format("  {:>3}  {:<10} {:<4} {}  [{}]\n", r.priority, r.name, r.enabled ? "on" : "off",
+                           r.description, r.origin);
     }
     out += std::format("Plugin directory: {}\n", dir.string());
     return out;

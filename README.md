@@ -46,6 +46,7 @@ flowchart LR
 | [docs/configuration.md](docs/configuration.md) | `hey-computer.json` and every option, skill settings, `actions.json` |
 | [docs/accounts.md](docs/accounts.md) | Connecting Home Assistant, calendars, Gmail, Spotify and GitHub, and how `--login` works |
 | [docs/architecture.md](docs/architecture.md) | How it works: echo cancellation, wake spotting, listener states, barge-in, request routing, the tidy-up model, speech, core types, the build, model storage |
+| [docs/web.md](docs/web.md) | The web page: `./web.ps1`, the live transcript, the HTTP API and how it's kept to this PC |
 | [docs/plugins.md](docs/plugins.md) | The C plugin ABI, with C and Rust examples |
 
 ## Stack
@@ -176,6 +177,19 @@ so your keys and phrases stay out of commits. See
 [accounts.md](docs/accounts.md) to connect Home Assistant, your calendar,
 Gmail and Spotify.
 
+### The web page
+
+```powershell
+./web.ps1            # build and start it, then open http://127.0.0.1:8766/
+./web.ps1 -Voice     # and keep listening on the microphone; the page shows what you say live
+```
+
+A React page in [`web/`](web) with the assistant as its backend: type or
+dictate questions, read the replies, have the PC say them if you like, stop
+it talking, start a new conversation, and browse the skills. It needs
+Node.js 18+ (`winget install OpenJS.NodeJS.LTS`). The API only answers this
+PC. See [web.md](docs/web.md).
+
 The options you'll most likely want:
 
 | Option | Effect |
@@ -188,6 +202,7 @@ The options you'll most likely want:
 | `--persona adult` | Frank, uncensored answers, swearing allowed, for adults who opt in |
 | `--disable-skills open,dictation`, `--list-skills` | Choose skills |
 | `--text`, `--tts none` | Type instead of talking; print instead of speaking |
+| `--serve`, `--web-only` | Also serve the [web page](docs/web.md); serve only the page |
 | `--listen-file talk.wav -v` | Run a recording through the pipeline to see what it heard |
 | `-v` | Debug logs |
 
@@ -224,16 +239,19 @@ src/
   Models.cpp        downloads on top of CppLmmModelStore
   Http*.cpp         WinHTTP / libcurl transports
   Process.cpp       spawn without a shell, optionally capturing stdout
+  WebServer.cpp     the web page's HTTP API and live event stream (--serve)
   Config.cpp        command line and hey-computer.json
   Paths.cpp         exe dir and repo root
   Utterance.cpp     text normalisation and spoken-number parsing shared by the skills
 plugins/            sample C plugin (dice) and hc_add_plugin()
 tests/              GoogleTest suites, one file per component, all offline
+web/                the React page (Vite + TypeScript); web.ps1 builds and serves it
 docs/               these docs, the demo GIF, its transcript and its renderer
 actions.example.json       sample actions.json (copy to the repo root)
 hey-computer.example.json  sample hey-computer.json (copy to the repo root)
 install.ps1         bootstrap everything (see Install)
 b.ps1 bt.ps1 r.ps1  build / build + test / build + run
+web.ps1             build + run with the web page
 ```
 
 ## Notes and limits
