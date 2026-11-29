@@ -4,6 +4,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 
@@ -66,7 +67,11 @@ std::string SystemInfoSkill::Disk() {
     auto d = desktop_->Disks();
     if (!d || d->empty()) return "I couldn't read the disk space.";
     std::string out;
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> seen;  // subst/mapped letters show one volume twice
     for (const auto& disk : *d) {
+        const std::pair key{disk.total, disk.free};
+        if (std::ranges::find(seen, key) != seen.end()) continue;
+        seen.push_back(key);
         if (!out.empty()) out += ' ';
         out += std::format("{} has {} free of {}.", DriveName(disk.root), SpokenBytes(disk.free), SpokenBytes(disk.total));
     }

@@ -19,4 +19,7 @@ private:
     std::shared_ptr<Desktop> desktop_;
 };
 
+/// A media title fit to be spoken: no #hashtags, emoji or symbols.
+std::string SpeakableMediaText(std::string_view text);
+
 }  // namespace hc

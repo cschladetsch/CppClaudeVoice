@@ -64,6 +64,10 @@ TEST(MediaSkill, WhatsPlaying) {
     EXPECT_EQ(skill.Handle("what's playing"), "Nothing seems to be playing.");
     desktop->playing = hc::Desktop::NowPlaying{.title = "Teardrop", .artist = "Massive Attack", .app = "Spotify.exe"};
     EXPECT_EQ(skill.Handle("What song is this?"), "This is Teardrop by Massive Attack.");
+    desktop->playing = hc::Desktop::NowPlaying{
+        .title = "When the cat sees the cucumber \xF0\x9F\x98\x82\xF0\x9F\x90\x88 #shorts #funny #cats", .artist = "", .app = "Chrome"};
+    EXPECT_EQ(skill.Handle("what's playing"), "This is When the cat sees the cucumber.");
+    EXPECT_EQ(hc::SpeakableMediaText("Song \xE2\x9D\xA4\xEF\xB8\x8F | Live"), "Song | Live");
     desktop->fail = true;
     EXPECT_EQ(skill.Handle("who's singing"), "Sorry, I couldn't tell what's playing.");
 }
@@ -294,6 +298,10 @@ TEST(SystemInfoSkill, Answers) {
               "You're using 10 gigabytes of 32 gigabytes of memory, 31 percent.");
     EXPECT_EQ(skill.Handle("how much disk space is free"), "The C drive has 120 gigabytes free of 931 gigabytes.");
     EXPECT_EQ(skill.Handle("what's my ip address"), "Your local IP address is 192.168.1.20.");
+    desktop->disks.push_back({.root = "W:\\", .total = 931ull << 30, .free = 120ull << 30});  // same volume again
+    desktop->disks.push_back({.root = "D:\\", .total = 1863ull << 30, .free = 1000ull << 30});
+    EXPECT_EQ(skill.Handle("how much disk space is free"),
+              "The C drive has 120 gigabytes free of 931 gigabytes. The D drive has 1000 gigabytes free of 1.8 terabytes.");
     desktop->battery = {};
     EXPECT_EQ(skill.Handle("battery level"), "This computer doesn't have a battery; it's on mains power.");
     EXPECT_EQ(skill.Handle("where can i buy a car battery"), std::nullopt);

@@ -4,6 +4,8 @@
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
+#include <cctype>
 #include <format>
 
 namespace hc {
@@ -44,6 +46,43 @@ bool IsWhatsPlaying(std::string_view n) {
 
 }  // namespace
 
+std::string SpeakableMediaText(std::string_view text) {
+    std::string out;
+    for (std::size_t i = 0; i < text.size();) {
+        const auto c = static_cast<unsigned char>(text[i]);
+        std::size_t len = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 1;
+        len = std::min(len, text.size() - i);
+        const std::string_view ch = text.substr(i, len);
+        i += len;
+        if (len == 4) continue;  // emoji and other astral symbols
+        if (len == 3) {
+            const unsigned cp = (c & 0x0Fu) << 12 | (static_cast<unsigned char>(ch[1]) & 0x3Fu) << 6 |
+                                (static_cast<unsigned char>(ch[2]) & 0x3Fu);
+            // Arrows, dingbats, misc symbols, variation selectors, zero-width joiners.
+            if ((cp >= 0x2190 && cp <= 0x2BFF) || (cp >= 0xFE00 && cp <= 0xFE0F) || cp == 0x200D || cp == 0x20E3) continue;
+        }
+        if (ch == "#") {  // drop the whole hashtag
+            while (i < text.size() && !std::isspace(static_cast<unsigned char>(text[i]))) ++i;
+            continue;
+        }
+        out += ch;
+    }
+    // Collapse spaces and trim leftover separators: "Funny cat |  " -> "Funny cat".
+    std::string clean;
+    for (char c : out) {
+        if (std::isspace(static_cast<unsigned char>(c))) {
+            if (!clean.empty() && clean.back() != ' ') clean.push_back(' ');
+        } else {
+            clean.push_back(c);
+        }
+    }
+    while (!clean.empty() && (clean.back() == ' ' || clean.back() == '|' || clean.back() == '-' || clean.back() == ':' ||
+                              clean.back() == ',')) {
+        clean.pop_back();
+    }
+    return clean;
+}
+
 std::optional<std::string> MediaSkill::Handle(std::string_view request) {
     const std::string n = NormalizeRequest(request);
     std::optional<Desktop::MediaKey> key;
@@ -72,7 +111,10 @@ std::optional<std::string> MediaSkill::Handle(std::string_view request) {
             return "Sorry, I couldn't tell what's playing.";
         }
         if (!*media) return "Nothing seems to be playing.";
-        const auto& m = **media;
+        Desktop::NowPlaying m = **media;
+        m.title = SpeakableMediaText(m.title);
+        m.artist = SpeakableMediaText(m.artist);
+        if (m.title.empty() && m.artist.empty()) return "Something's playing, but it has no title I can read.";
         if (m.artist.empty()) return std::format("This is {}.", m.title);
         if (m.title.empty()) return std::format("This is {}.", m.artist);
         return std::format("This is {} by {}.", m.title, m.artist);
