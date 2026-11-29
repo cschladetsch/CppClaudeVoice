@@ -113,13 +113,14 @@ Skill settings and accounts
                           refresh token to put in hey-computer.json, then exit
 
 Other
-  --model-home DIR        Model store root (sets DEEPSEEK_MODEL_HOME for ModelStore)
+  --model-home DIR        Model folder (default DEEPSEEK_MODEL_HOME, else ~/.models,
+                          the folder shared with CppLocalLlmCodeAssist and Ollama)
   --download-only         Fetch all models, then exit
   --text                  Type questions on stdin instead of using the microphone
   -v, --verbose           Debug logging
   -h, --help              This text
 
-Environment: ANTHROPIC_API_KEY (for --llm anthropic), DEEPSEEK_MODEL_HOME, XDG_DATA_HOME.
+Environment: ANTHROPIC_API_KEY (for --llm anthropic), DEEPSEEK_MODEL_HOME.
 )";
 }
 

@@ -63,7 +63,7 @@ flowchart LR
 | LLM (`--llm anthropic`) | Anthropic Messages API, `anthropic-opus-5-5`, effort `low` | Raw HTTPS + nlohmann::json (there is no official C++ SDK) |
 | Text to speech | [Piper](https://github.com/rhasspy/piper) `en_GB-jenny_dioco-medium`, plus voices for 20 other languages | Natural local neural voices, downloaded automatically |
 | Web data | Open-Meteo, Google News, Yahoo Finance | Free, no API key or sign-up |
-| Model storage | [CppLmmModelStore](https://github.com/cschladetsch/CppLocalLlmCodeAssist/tree/main/external/CppLmmModelStore) | One shared store for all your local-model tools |
+| Model storage | `~/.models`, through [CppLmmModelStore](https://github.com/cschladetsch/CppLocalLlmCodeAssist/tree/main/external/CppLmmModelStore) | One folder for every model of every AI project, Ollama's included, so nothing downloads twice |
 | HTTPS | WinHTTP on Windows, libcurl elsewhere | No OpenSSL build on Windows; uses the OS cert store and proxy |
 
 ## Install
@@ -83,7 +83,8 @@ cd CppComputerVoice
 
 ```mermaid
 flowchart LR
-    P["prereqs<br/>winget / apt / brew:<br/>Git, CMake, Ninja, LLVM,<br/>Python, VS Build Tools"] --> O["ollama<br/>install, start"]
+    P["prereqs<br/>winget / apt / brew:<br/>Git, CMake, Ninja, LLVM,<br/>Python, VS Build Tools"] --> St["store<br/>~/.models for every model,<br/>OLLAMA_MODELS too"]
+    St --> O["ollama<br/>install, start"]
     O --> M["models<br/>ollama pull"]
     M --> C["config<br/>hey-computer.json,<br/>actions.json"]
     C --> B["build<br/>b.ps1"]
@@ -95,9 +96,10 @@ flowchart LR
 
 | Option | Does |
 |---|---|
-| `-Only config,build`, `-Skip prereqs,test` | Run only some steps, or all but some (`prereqs`, `ollama`, `models`, `config`, `build`, `test`, `speech`, `autostart`, `shortcut`) |
+| `-Only config,build`, `-Skip prereqs,test` | Run only some steps, or all but some (`prereqs`, `store`, `ollama`, `models`, `config`, `build`, `test`, `speech`, `autostart`, `shortcut`) |
 | `-Location`, `-WakeWord`, `-Voice`, `-Persona`, `-Llm` | Written into `hey-computer.json` (created from the example if missing; `-ForceConfig` starts it afresh and keeps a `.bak`) |
 | `-Model deepseek-r1:14b`, `-RefineModel qwen2.5:3b`, `-Vision` | Ollama models to pull and use; `-Vision` adds `qwen2.5vl:7b` for "what's on my screen" |
+| `-ModelHome D:\models` | The shared model folder (default `~/.models`, which every app finds by itself; anything else is saved as `DEEPSEEK_MODEL_HOME`). Ollama is pointed at it with `OLLAMA_MODELS` unless it already has models elsewhere |
 | `-OllamaUrl http://box:11434` | Use Ollama on another machine (nothing is installed locally; models are pulled there) |
 | `-Preset clang-cl`, `-Clean` | Build preset, full rebuild |
 | `-GitHubCli` | Also install `gh`, for "what's failing in CI" |

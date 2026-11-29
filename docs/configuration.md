@@ -121,7 +121,7 @@ a `hey-computer.json` key.
 | `--listen-file FILE` | Run a recording through the pipeline (with `-v`, shows what was heard) |
 | `--echo-test` | Measure echo cancellation, then exit |
 | `--download-only` | Fetch all speech models, then exit |
-| `--model-home DIR` | Model store root |
+| `--model-home DIR` | Model folder (default `DEEPSEEK_MODEL_HOME`, else `~/.models`, shared with your other AI projects) |
 | `--list-skills` | List skills and plugins, then exit |
 | `-v` | Debug logs |
 

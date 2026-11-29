@@ -11,6 +11,9 @@
     Steps, in order (names for -Only and -Skip):
       prereqs    Git, CMake, Ninja, LLVM (clang), Python 3, and on Windows the
                  Visual Studio 2022 C++ Build Tools (winget); apt or brew elsewhere
+      store      the shared model folder, ~/.models: this app's speech and
+                 picture models, CppLocalLlmCodeAssist's, and Ollama's
+                 (OLLAMA_MODELS), so no model is downloaded twice
       ollama     Ollama itself, started if it isn't running
       models     ollama pull of the chat model (and -RefineModel, -Vision)
       config     hey-computer.json and actions.json from the examples, plus
@@ -47,6 +50,9 @@
     Piper voice, e.g. en_US-amy-medium.
 .PARAMETER Persona
     default or adult.
+.PARAMETER ModelHome
+    The shared model folder (default ~/.models). Anything else is saved as
+    DEEPSEEK_MODEL_HOME.
 .PARAMETER OllamaUrl
     Ollama server (default http://127.0.0.1:11434). A remote one skips
     installing Ollama locally.
@@ -99,6 +105,7 @@ param(
     [string]$Voice,
     [ValidateSet('default', 'adult')]
     [string]$Persona,
+    [string]$ModelHome = (Join-Path $HOME '.models'),
     [string]$OllamaUrl = 'http://127.0.0.1:11434',
     [switch]$GitHubCli,
     [switch]$Autostart,
@@ -120,7 +127,7 @@ function Split-List([string[]]$Items) { @($Items | ForEach-Object { $_ -split ',
 $Only = @(Split-List $Only | Where-Object { $_ })
 $Skip = @(Split-List $Skip | Where-Object { $_ })
 $WakeWord = @(Split-List $WakeWord | Where-Object { $_ })
-$StepNames = @('prereqs', 'ollama', 'models', 'config', 'build', 'test', 'speech', 'autostart', 'shortcut')
+$StepNames = @('prereqs', 'store', 'ollama', 'models', 'config', 'build', 'test', 'speech', 'autostart', 'shortcut')
 foreach ($s in @($Only) + @($Skip)) {
     if ($StepNames -notcontains $s) { throw "Unknown step '$s'. Steps: $($StepNames -join ', ')" }
 }
@@ -256,6 +263,76 @@ function Install-Prereqs {
         Write-Warn 'Unknown package manager: install git, cmake, ninja, clang 19+, python3 and libcurl yourself.'
     }
     $Done.Add('toolchain')
+}
+
+# --- store -------------------------------------------------------------------
+
+# Saves an environment variable for future sessions too (the user's own
+# environment on Windows; a line in ~/.profile elsewhere).
+function Set-PersistentEnv([string]$Name, [string]$Value) {
+    Set-Item -Path "env:$Name" -Value $Value
+    if ($OnWindows) {
+        [Environment]::SetEnvironmentVariable($Name, $Value, 'User')
+    } else {
+        $profileFile = Join-Path $HOME '.profile'
+        $line = "export $Name='$Value'"
+        $existing = if (Test-Path $profileFile) { @(Get-Content $profileFile) } else { @() }
+        if ($existing -notcontains $line) { Add-Content -Path $profileFile -Value $line }
+    }
+}
+
+# This session's value, else (Windows) the one saved for new sessions.
+function Get-SavedEnv([string]$Name) {
+    $value = [Environment]::GetEnvironmentVariable($Name)
+    if (-not $value -and $OnWindows) { $value = [Environment]::GetEnvironmentVariable($Name, 'User') }
+    return $value
+}
+
+function Test-SamePath([string]$A, [string]$B) {
+    if (-not $A -or -not $B) { return $false }
+    $a = [IO.Path]::GetFullPath($A).TrimEnd('\', '/')
+    $b = [IO.Path]::GetFullPath($B).TrimEnd('\', '/')
+    return [string]::Equals($a, $b, [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Install-Store {
+    Write-Step "Shared model folder ($ModelHome)"
+    $defaultHome = Join-Path $HOME '.models'
+    if (Test-Path $ModelHome) { Write-Info 'exists' }
+    else { Invoke-Action "create $ModelHome" { New-Item -ItemType Directory -Force -Path $ModelHome | Out-Null } }
+
+    # This app and CppLocalLlmCodeAssist find ~/.models by themselves; any
+    # other folder has to be named.
+    $current = Get-SavedEnv 'DEEPSEEK_MODEL_HOME'
+    if (Test-SamePath $current $ModelHome) {
+        Write-Info 'DEEPSEEK_MODEL_HOME already points here'
+    } elseif ($current -and -not $Bound.ContainsKey('ModelHome')) {
+        Write-Warn "DEEPSEEK_MODEL_HOME is $current; keeping it (pass -ModelHome to change it)"
+    } elseif ($current -or -not (Test-SamePath $ModelHome $defaultHome)) {
+        Invoke-Action "set DEEPSEEK_MODEL_HOME=$ModelHome" { Set-PersistentEnv 'DEEPSEEK_MODEL_HOME' $ModelHome }
+    } else {
+        Write-Info 'the apps find ~/.models by themselves'
+    }
+
+    # Ollama keeps its own store (~/.ollama/models) unless OLLAMA_MODELS says otherwise.
+    $ollamaModels = Get-SavedEnv 'OLLAMA_MODELS'
+    $oldOllama = Join-Path (Join-Path $HOME '.ollama') 'models'
+    if (Test-SamePath $ollamaModels $ModelHome) {
+        Write-Info 'OLLAMA_MODELS already points here'
+    } elseif ($ollamaModels) {
+        Write-Warn "OLLAMA_MODELS is $ollamaModels; keeping it, so Ollama's models stay there"
+    } elseif (Test-Path (Join-Path $oldOllama 'manifests')) {
+        # Pointing Ollama elsewhere now would hide the models it already has.
+        Write-Warn "Ollama's models are in $oldOllama. To share them: quit Ollama, move its blobs and manifests folders into $ModelHome, then set OLLAMA_MODELS=$ModelHome."
+        $Notes.Add("Ollama still keeps its models in $oldOllama (see the model folder step).")
+    } else {
+        Invoke-Action "set OLLAMA_MODELS=$ModelHome" {
+            Set-PersistentEnv 'OLLAMA_MODELS' $ModelHome
+            if (Test-OllamaUp) { $Notes.Add('Restart Ollama (quit it from the tray, or stop ollama serve) so it uses the shared model folder.') }
+            if (-not $OnWindows -and -not $OnMac) { $Notes.Add("If Ollama runs as a systemd service, add Environment=OLLAMA_MODELS=$ModelHome to it (sudo systemctl edit ollama).") }
+        }
+    }
+    $Done.Add('model folder')
 }
 
 # --- ollama ------------------------------------------------------------------
@@ -482,6 +559,7 @@ Write-Host "CppComputerVoice install in $Root$(if ($DryRun) { ' (dry run: nothin
 $started = Get-Date
 try {
     if (Test-Step 'prereqs') { Install-Prereqs }
+    if (Test-Step 'store') { Install-Store }
     if ((Test-Step 'ollama') -and $Llm -ne 'anthropic') { Install-Ollama }
     elseif (Test-Step 'ollama') { Write-Step 'Ollama'; Write-Info 'skipped with -Llm anthropic (the tidy-up model then needs Ollama elsewhere, or "refine": false)' }
     if (Test-Step 'models') { Install-Models }

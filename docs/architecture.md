@@ -414,26 +414,31 @@ flowchart LR
     App["hey-computer"] --> MM["ModelManager"]
     MM --> MS["deepseek::ModelStore<br/>EnsureModelDir()"]
     MS --> Home{"model home"}
-    Home -->|DEEPSEEK_MODEL_HOME| H1["that directory"]
-    Home -->|XDG_DATA_HOME| H2["$XDG_DATA_HOME/deepseek/models"]
-    Home -->|"HOME (or USERPROFILE)"| H3["~/.local/share/deepseek/models"]
+    Home -->|"DEEPSEEK_MODEL_HOME set"| H1["that directory"]
+    Home -->|"otherwise"| H2["~/.models<br/>(an older ~/.local/share/deepseek/models<br/>is used if it's the only one)"]
     MM -->|missing files| DL["HttpDownload<br/>(.part, then rename)"]
     DL --> HF["huggingface.co<br/>whisper, Piper voices, SD-Turbo"]
     DL --> GH["github.com<br/>Piper and stable-diffusion.cpp releases"]
-    App -.->|"DeepSeek weights"| Ollama["Ollama's own store<br/>(ollama pull)"]
+    App -.->|"DeepSeek weights"| Ollama["Ollama<br/>(ollama pull, OLLAMA_MODELS=~/.models)"]
 ```
 
 ```
 <model home>/whisper/ggml-tiny.en.bin
 <model home>/whisper/ggml-base.en.bin
 <model home>/piper-voices/en_GB-jenny_dioco-medium.onnx(.json)
-<model home>/piper-voices/ja_JP-...onnx                    (first Japanese reply)
+<model home>/piper-voices/fr_FR-siwis-medium.onnx           (first French reply)
 <model home>/piper-2023.11.14-2/piper/piper[.exe]
 <model home>/stable-diffusion.cpp/vulkan/.../sd-cli[.exe]  (first picture)
 <model home>/sd-models/sd_turbo-f16-q8_0.gguf              (first picture)
 ```
 
-`--model-home DIR` overrides the home. The store comes from
+All of your AI projects share one model folder, **`~/.models`**, through
+CppLmmModelStore from CppLocalLlmCodeAssist: this app's whisper, Piper and
+Stable Diffusion files, CppLocalLlmCodeAssist's memory, and Ollama's own
+models when `OLLAMA_MODELS` points there (`install.ps1` sets that up). A
+model downloaded by one app is never downloaded again by another.
+
+`--model-home DIR` (or `DEEPSEEK_MODEL_HOME`) overrides it. The store comes from
 CppLocalLlmCodeAssist at a pinned commit (`HC_CPPLLM_TAG`); point
 `FETCHCONTENT_SOURCE_DIR_CPPLOCALLLMCODEASSIST` at a working copy to develop
 against local changes.

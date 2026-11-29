@@ -68,16 +68,10 @@ ProgressFn ConsoleProgress(std::string label) {
 }  // namespace
 
 ModelManager::ModelManager(const std::optional<fs::path>& modelHome) {
-    // ModelStore resolves DEEPSEEK_MODEL_HOME, then XDG_DATA_HOME, then $HOME.
-    // Native Windows shells have no HOME, so map %USERPROFILE% onto the same
-    // ~/.local/share/deepseek/models layout the store uses elsewhere.
-    if (modelHome) {
-        SetEnv("DEEPSEEK_MODEL_HOME", fs::absolute(*modelHome).generic_string());
-    } else if (!GetEnv("DEEPSEEK_MODEL_HOME") && !GetEnv("XDG_DATA_HOME") && !GetEnv("HOME")) {
-        if (auto profile = GetEnv("USERPROFILE")) {
-            SetEnv("DEEPSEEK_MODEL_HOME", (fs::path{*profile} / ".local/share/deepseek/models").generic_string());
-        }
-    }
+    // CppLmmModelStore picks the folder every app shares: DEEPSEEK_MODEL_HOME,
+    // else ~/.models (an older ~/.local/share/deepseek/models is still used
+    // if that's all there is). --model-home overrides it for this run.
+    if (modelHome) SetEnv("DEEPSEEK_MODEL_HOME", fs::absolute(*modelHome).generic_string());
     spdlog::debug("model home: {}", Home().string());
 }
 
