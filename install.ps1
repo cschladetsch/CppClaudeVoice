@@ -116,11 +116,12 @@ $Bound = $PSBoundParameters  # inside functions $PSBoundParameters is the functi
 
 # "-Only a,b" arrives as one string under pwsh -File; accept both forms.
 function Split-List([string[]]$Items) { @($Items | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
-$Only = Split-List $Only
-$Skip = Split-List $Skip
-$WakeWord = Split-List $WakeWord
+# A function returning nothing gives $null, and @('x') + $null is @('x', $null): keep these real arrays.
+$Only = @(Split-List $Only | Where-Object { $_ })
+$Skip = @(Split-List $Skip | Where-Object { $_ })
+$WakeWord = @(Split-List $WakeWord | Where-Object { $_ })
 $StepNames = @('prereqs', 'ollama', 'models', 'config', 'build', 'test', 'speech', 'autostart', 'shortcut')
-foreach ($s in ($Only + $Skip)) {
+foreach ($s in @($Only) + @($Skip)) {
     if ($StepNames -notcontains $s) { throw "Unknown step '$s'. Steps: $($StepNames -join ', ')" }
 }
 $OnWindows = ($env:OS -eq 'Windows_NT')
