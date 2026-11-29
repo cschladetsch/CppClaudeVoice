@@ -81,8 +81,7 @@ function Get-Newest([string[]]$Paths) {
 function Invoke-Npm([string[]]$Arguments) {
     Push-Location $web
     try {
-        # npm is npm.cmd on Windows; & finds it either way.
-        & npm @Arguments
+        & $script:Npm @Arguments
         if ($LASTEXITCODE -ne 0) { throw "npm $($Arguments -join ' ') failed (exit $LASTEXITCODE)" }
     } finally {
         Pop-Location
@@ -132,6 +131,11 @@ if (-not $SkipBuild -or $Dev) {
     if (-not (Test-CommandExists 'node') -or -not (Test-CommandExists 'npm')) {
         throw 'Node.js is needed to build the page. Install it with: winget install OpenJS.NodeJS.LTS (then open a new terminal).'
     }
+    # The npm program itself (npm.cmd on Windows), never the npm.ps1 shim: that
+    # re-parses its own command line and mangles splatted arguments ("npm ci"
+    # arrives as "pm").
+    $script:Npm = (Get-Command npm -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    if (-not $script:Npm) { throw 'npm was not found on PATH. Reinstall Node.js: winget install OpenJS.NodeJS.LTS' }
     $nodeMajor = [int]((& node --version) -replace '^v(\d+).*', '$1')
     if ($nodeMajor -lt 18) { throw "Node.js 18 or later is needed (found $(& node --version)). winget upgrade OpenJS.NodeJS.LTS" }
 
