@@ -1,0 +1,183 @@
+# The web page
+
+A React page that uses the assistant as its backend: type or dictate a
+question, see the reply, and watch what you say to the PC appear live.
+
+```powershell
+./web.ps1            # build the page and the assistant, start it, open http://127.0.0.1:8766/
+./web.ps1 -Voice     # the same, and keep listening on the microphone
+./web.ps1 -Dev       # work on the page: Vite with hot reload on :5173
+```
+
+`web.ps1` needs Node.js 18 or later for the page (`winget install
+OpenJS.NodeJS.LTS`). It runs `npm ci` and `npm run build` only when `web/`
+changed, builds the assistant with `b.ps1`, starts `hey-computer`, waits for it
+to answer and opens your browser. Ctrl+C stops it. Anything it doesn't
+recognise goes to `hey-computer`: `./web.ps1 --llm anthropic`, `./web.ps1 -Port 9000`.
+
+- [What the page does](#what-the-page-does)
+- [Voice and the page together](#voice-and-the-page-together)
+- [How it fits together](#how-it-fits-together)
+- [The API](#the-api)
+- [Security](#security)
+- [Working on the page](#working-on-the-page)
+
+## What the page does
+
+- **Ask:** type and press Enter, click an example, or use the mic button,
+  which uses the browser's own speech recognition (Chrome and Edge).
+- **Live transcript:** every question and reply shows up as it happens,
+  whether it was asked on the page, typed at the console (`--text`) or said
+  aloud. Timers and other announcements appear too.
+- **Speak replies on the PC:** off by default, so the page is quiet. Turn it
+  on and the PC says each reply. *Stop talking* (or Esc) interrupts it.
+- **New conversation** clears the LLM's history, as saying it would.
+- **Skills** lists every skill in the order they are asked. Search it, and
+  click one to put its first phrase in the box.
+- Light and dark themes (follows the system until you pick one), and it
+  works at phone width.
+
+A question asked on the page is routed exactly like a spoken one: a leading
+wake word is ignored, then routines, skills, the tidy-up model and the LLM.
+The page shows a reply as text; the PC says it only when asked to.
+
+## Voice and the page together
+
+`./web.ps1` starts `hey-computer --web-only`: no microphone, no console, only
+the page. That's safe to run beside a copy of `hey-computer` that's already
+listening (from autostart, say), but that copy's conversation won't show on
+the page.
+
+To see what you say aloud on the page, run the page on the listening copy:
+`./web.ps1 -Voice`, or add `"serve": true` to `hey-computer.json` so the
+voice assistant always serves it. Then open http://127.0.0.1:8766/.
+
+| Option | Default | Effect |
+|---|---|---|
+| `serve` | off | Serve the page alongside voice or `--text` mode |
+| `web-only` | off | Serve only the page: no microphone or console |
+| `web-port` | `8766` | Its port (`0` picks a free one) |
+| `web-host` | `127.0.0.1` | Its address. Anything but loopback lets your network use the assistant, and your `actions.json` commands, with no sign-in |
+| `web-root` | `web/dist` | Where the built page is |
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        P["React page<br/>(web/src)"]
+    end
+    subgraph hey-computer
+        W["WebServer<br/>cpp-httplib, 127.0.0.1:8766"]
+        A["Assistant"]
+        S["Skills"]
+        L["LLM<br/>(DeepSeek or Anthropic)"]
+        T["Speech<br/>(Piper)"]
+        M["Microphone loop<br/>(with -Voice)"]
+    end
+    P -- "POST /api/ask" --> W
+    W -- "Ask(text)" --> A
+    A --> S
+    A --> L
+    W -. "speak: true" .-> T
+    M -- "what you said" --> A
+    A -- "events: you, reply,<br/>announce, state" --> W
+    W -- "GET /api/events<br/>(Server-Sent Events)" --> P
+```
+
+The assistant reports everything that happens as events (a question, how it
+was understood, a reply, an announcement, thinking or speaking). The web
+server keeps the last 300 and streams new ones to every open page, so the
+page's transcript is the same whether a question came from the page, the
+console or the microphone.
+
+```mermaid
+sequenceDiagram
+    participant P as Page
+    participant W as WebServer
+    participant A as Assistant
+    P->>W: GET /api/history
+    W-->>P: events so far (ids 1..n)
+    P->>W: GET /api/events?after=n
+    Note over P,W: kept open, and a reconnect resumes with Last-Event-ID
+    P->>W: POST /api/ask {"text": "what time is it"}
+    W->>A: Ask
+    A-->>W: event: you "what time is it"
+    W-->>P: id n+1
+    A-->>W: event: reply "It's 2:05 PM." (skill)
+    W-->>P: id n+3
+    W-->>P: {"kind": "skill", "text": "It's 2:05 PM."}
+```
+
+Requests from the page and the microphone can arrive at once; the assistant
+answers one at a time. Speech the page asks for runs on its own thread, so a
+request never waits for the PC to finish talking.
+
+## The API
+
+All JSON. POST bodies must be sent as `application/json`.
+
+| Request | Answer |
+|---|---|
+| `GET /api/status` | `name`, `wakeWords`, `llm`, `model`, `refine`, `refineModel`, `voice`, `mode` (`voice`, `text` or `web`), `skills` (a count) |
+| `GET /api/skills` | `[{name, description, priority, enabled, origin}]`, in the order they are asked |
+| `GET /api/history` | The recent events, oldest first |
+| `GET /api/events` | The same, live, as Server-Sent Events. `?after=ID` or `Last-Event-ID` resumes after an event |
+| `POST /api/ask` `{"text", "speak"}` | `{kind, text, who, understoodAs, ms}`; `kind` is `skill`, `llm`, `stop`, `reset` or `error` |
+| `POST /api/say` `{"text"}` | Says the text on the PC |
+| `POST /api/stop` | Stops talking |
+| `POST /api/reset` | Starts a new conversation |
+
+An event is `{id, type, text, source, who, time}`:
+
+| `type` | `text` | `source` |
+|---|---|---|
+| `you` | the question | `voice`, `text` or `web` |
+| `understood` | the tidied-up or merged request | |
+| `reply` | the answer, as shown | `skill`, `llm`, `reset` or `error` |
+| `announce` | a timer, a reminder, a finished picture | |
+| `stopped` | | |
+| `state` | `thinking`, `speaking` or `ready` | |
+
+```bash
+curl -s -X POST http://127.0.0.1:8766/api/ask \
+     -H 'Content-Type: application/json' -d '{"text": "what time is it"}'
+```
+
+## Security
+
+The API can do anything you can ask the assistant to do, including your
+`actions.json` commands, so it only answers this PC:
+
+- It listens on 127.0.0.1 unless you set `web-host`.
+- A request carrying an `Origin` must come from the page itself (or the Vite
+  dev server on port 5173), so another web site open in your browser can't
+  use it.
+- POSTs must be `application/json`, which a plain cross-site form can't send
+  and a script can't send without a preflight that's never answered.
+- On loopback, the `Host` must be 127.0.0.1, localhost or [::1], so a site
+  that points its own name at 127.0.0.1 (DNS rebinding) is refused too.
+
+## Working on the page
+
+```
+web/
+  index.html          the shell
+  vite.config.ts      dev server on :5173, /api passed to hey-computer
+  src/
+    main.tsx          mounts <App/>
+    App.tsx           the page: header, transcript, composer, skills panel
+    api.ts            typed client for the API above, and the event stream
+    dictation.ts      the browser's speech recognition, for the mic button
+    styles.css        light and dark themes as CSS variables
+```
+
+`./web.ps1 -Dev` starts the assistant in the background and Vite in front of
+it; edits reload the page at once. By hand: `hey-computer --web-only` in one
+terminal, `npm run dev` in `web/` in another. `HC_WEB_PORT` tells Vite
+another backend port. `npm run build` type-checks and writes `web/dist`,
+which `hey-computer` serves. React 18.3, TypeScript 5.6 and Vite 5.4 are
+pinned, and `package-lock.json` is committed.
+
+The C++ side is `include/WebServer.hpp` and `src/WebServer.cpp`, with tests
+in `tests/WebServerTests.cpp` that drive it over real HTTP.
