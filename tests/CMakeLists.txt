@@ -4,6 +4,7 @@ include(GoogleTest)
 
 add_executable(hc_tests
     ActionsTests.cpp
+    AssistantTests.cpp
     AcknowledgerTests.cpp
     AudioTests.cpp
     AnthropicTests.cpp
@@ -13,6 +14,7 @@ add_executable(hc_tests
     ImageTests.cpp
     ModelsTests.cpp
     OllamaTests.cpp
+    PathsTests.cpp
     PluginTests.cpp
     ProcessTests.cpp
     SegmenterTests.cpp

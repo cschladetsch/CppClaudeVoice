@@ -255,3 +255,31 @@ bool IsResetCommand(std::string_view text) {
 }
 
 }  // namespace hc
+
+namespace hc {
+
+bool IsStopCommand(std::string_view text) {
+    std::string norm;
+    for (char c : text) {
+        const auto u = static_cast<unsigned char>(c);
+        if (std::isalpha(u) || c == ' ' || c == '\'') norm.push_back(static_cast<char>(std::tolower(u)));
+    }
+    std::string words;  // collapse spaces
+    for (const auto& w : norm | std::views::split(' ')) {
+        if (w.empty()) continue;
+        if (!words.empty()) words += ' ';
+        words.append(w.begin(), w.end());
+    }
+    for (std::string_view lead : {"okay ", "ok ", "please ", "just ", "oh "}) {
+        if (words.starts_with(lead)) words.erase(0, lead.size());
+    }
+    for (std::string_view tail : {" please", " now", " thanks", " thank you"}) {
+        if (words.ends_with(tail)) words.erase(words.size() - tail.size());
+    }
+    static constexpr std::array<std::string_view, 15> kPhrases{
+        "stop",        "stop it",     "stop talking", "cancel",     "never mind", "nevermind", "shut up", "be quiet",
+        "quiet",       "enough",      "that's enough", "that's all", "forget it",  "nothing",   "hush"};
+    return std::ranges::find(kPhrases, words) != kPhrases.end();
+}
+
+}  // namespace hc

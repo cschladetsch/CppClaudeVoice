@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <expected>
@@ -16,20 +17,29 @@ inline constexpr std::uint32_t kCaptureRate = 16000;
 
 std::expected<std::vector<std::string>, std::string> ListCaptureDevices();
 
+/// Where the listening loop gets 16 kHz mono audio from.
+class AudioSource {
+public:
+    virtual ~AudioSource() = default;
+    /// Waits up to timeout for audio, then returns everything queued (maybe empty).
+    virtual std::vector<float> Read(std::chrono::milliseconds timeout) = 0;
+    /// Drops queued audio, e.g. our own TTS output picked up while speaking.
+    virtual void Flush() = 0;
+    /// True once a finite source (a file) has nothing more to give.
+    [[nodiscard]] virtual bool Finished() const { return false; }
+};
+
 /// Always-on microphone. The device callback appends into a bounded queue
 /// that the consumer drains with Read().
-class Microphone {
+class Microphone final : public AudioSource {
 public:
     static std::expected<std::unique_ptr<Microphone>, std::string> Open(int deviceIndex);
-    ~Microphone();
+    ~Microphone() override;
     Microphone(const Microphone&) = delete;
     Microphone& operator=(const Microphone&) = delete;
 
-    /// Waits up to timeout for audio, then returns everything queued (maybe empty).
-    std::vector<float> Read(std::chrono::milliseconds timeout);
-
-    /// Drops queued audio, e.g. our own TTS output picked up while speaking.
-    void Flush();
+    std::vector<float> Read(std::chrono::milliseconds timeout) override;
+    void Flush() override;
 
 private:
     struct Impl;
@@ -37,10 +47,36 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+/// Plays back recorded audio as if it were the microphone (--listen-file):
+/// each Read hands over the next `timeout` worth of samples, at real-time
+/// pace unless realTime is false. Flush drops nothing, so the file simply
+/// waits while the assistant talks, like a person would. A few seconds of
+/// silence follow the recording so its last utterance ends.
+class AudioFile final : public AudioSource {
+public:
+    AudioFile(std::vector<float> pcm16k, bool realTime);
+    /// Any WAV/MP3/FLAC, mixed to mono and resampled to 16 kHz.
+    static std::expected<std::unique_ptr<AudioFile>, std::string> Load(const std::filesystem::path& file);
+
+    std::vector<float> Read(std::chrono::milliseconds timeout) override;
+    void Flush() override {}
+    [[nodiscard]] bool Finished() const override { return pos_ >= pcm_.size(); }
+
+private:
+    std::vector<float> pcm_;
+    std::size_t pos_ = 0;
+    bool realTime_;
+};
+
+/// Linear resampling of mono audio (exposed for tests).
+std::vector<float> Resample(std::span<const float> pcm, std::uint32_t from, std::uint32_t to);
+
 /// Blocking playback helpers.
 namespace speaker {
-std::expected<void, std::string> Play(std::span<const float> mono, std::uint32_t sampleRate);
-std::expected<void, std::string> PlayFile(const std::filesystem::path& wav);
+/// Blocks until played, or until *cancel becomes true (barge-in).
+std::expected<void, std::string> Play(std::span<const float> mono, std::uint32_t sampleRate,
+                                      const std::atomic<bool>* cancel = nullptr);
+std::expected<void, std::string> PlayFile(const std::filesystem::path& wav, const std::atomic<bool>* cancel = nullptr);
 /// Loads any WAV/MP3/FLAC as mono float32 at its native rate.
 std::expected<std::vector<float>, std::string> LoadMono(const std::filesystem::path& file, std::uint32_t& sampleRate);
 /// A short sine chirp with a fade, used as the "I'm listening" cue.

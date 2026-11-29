@@ -78,4 +78,8 @@ std::size_t EditDistance(std::string_view a, std::string_view b);
 /// True for "new conversation", "start over", "forget everything", ...
 bool IsResetCommand(std::string_view text);
 
+/// "stop", "cancel", "never mind", "shut up", "be quiet", ...: drop it and
+/// go back to sleep without a reply.
+bool IsStopCommand(std::string_view text);
+
 }  // namespace hc

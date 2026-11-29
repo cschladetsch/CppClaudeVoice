@@ -1,5 +1,7 @@
 #include "skills/CustomActionSkill.hpp"
 
+#include "Paths.hpp"
+
 #include "Config.hpp"
 #include "Process.hpp"
 #include "Utterance.hpp"
@@ -22,7 +24,7 @@ std::string Substitute(std::string text, std::string_view value) {
 }
 
 HC_REGISTER_SKILL({.name = "actions",
-                   .description = "your own phrases -> PowerShell, from ~/actions.json",
+                   .description = "your own phrases -> PowerShell, from actions.json in the repo root",
                    .priority = 10,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<CustomActionSkill>(c.config.actionsFile.value_or(DefaultActionsFile()));
@@ -104,14 +106,7 @@ std::vector<std::string> PowerShellCommand(std::string_view command, bool consol
     return argv;
 }
 
-std::filesystem::path DefaultActionsFile() {
-#if defined(_WIN32)
-    auto home = GetEnv("USERPROFILE");
-#else
-    auto home = GetEnv("HOME");
-#endif
-    return std::filesystem::path{home.value_or(".")} / "actions.json";
-}
+std::filesystem::path DefaultActionsFile() { return SettingsFile("actions.json"); }
 
 void CustomActionSkill::Reload() {
     std::error_code ec;

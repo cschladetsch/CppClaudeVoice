@@ -1,5 +1,6 @@
 #include "Config.hpp"
 
+#include "Paths.hpp"
 #include "WakeWord.hpp"
 
 #include <algorithm>
@@ -41,12 +42,13 @@ Anthropic (--llm anthropic; needs ANTHROPIC_API_KEY)
   --no-fallbacks          Do not request server-side refusal fallbacks
 
 Wake word and skills
-  --config FILE           Options file (default ~/hey-computer.json; command line wins)
+  --config FILE           Options file (default hey-computer.json in the repo root;
+                          command line wins)
   --wake-word PHRASE      One to three words (default "hey computer"); repeat for more,
                           or separate with |: "hey computer|ok jarvis"
   --location PLACE        Weather location: a city or "lat,lon" (default: detect from IP)
   --units UNITS           auto|metric|imperial (default auto: imperial in the US)
-  --actions FILE          Custom voice actions (default ~/actions.json)
+  --actions FILE          Custom voice actions (default actions.json in the repo root)
   --no-skills             Send everything to the LLM (no weather, timers, opening apps...)
   --skills A,B            Enable only these skills (see --list-skills)
   --disable-skills A,B    Turn these skills off
@@ -72,11 +74,17 @@ Speech recognition (whisper.cpp)
   --stt-model NAME        Whisper model for the question (default base.en)
   --threads N             Inference threads (default: auto)
   --vad-threshold X       Fixed RMS speech threshold, e.g. 0.02 (default: adaptive)
-  --silence-ms N          Silence that ends an utterance (default 800)
+  --silence-ms N          Silence that ends the wake phrase (default 800)
+  --question-silence-ms N Silence that ends a question, so you can pause mid-sentence
+                          (default 1500)
   --command-timeout S     Seconds to wait for a question after a bare wake word (default 8)
   --follow-up             After a reply, accept one more question without the wake word
+  --no-barge-in           Don't listen for the wake phrase while talking (it normally
+                          stops mid-reply: "Hey Computer, stop")
   --device N              Capture device index (see --list-devices)
   --list-devices          List capture devices and exit
+  --listen-file FILE      Listen to a recording (WAV/MP3/FLAC) instead of the microphone,
+                          then exit; with -v it shows what each utterance was heard as
 
 Text to speech
   --tts ENGINE            piper|espeak|none (default piper)
@@ -255,6 +263,12 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--threads", number(cfg.threads, "--threads")},
         {"--vad-threshold", number(cfg.vadThreshold, "--vad-threshold")},
         {"--silence-ms", count(cfg.silenceHangover, "--silence-ms")},
+        {"--question-silence-ms", count(cfg.questionSilence, "--question-silence-ms")},
+        {"--listen-file",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             cfg.listenFile = std::filesystem::path{std::string{v}};
+             return {};
+         }},
         {"--command-timeout", count(cfg.commandTimeout, "--command-timeout")},
         {"--device", number(cfg.captureDevice, "--device")},
         {"--tts",
@@ -281,12 +295,14 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     bool noSkills = false;
     bool noChime = false;
     bool noOpenImage = false;
+    bool noBargeIn = false;
     const std::map<std::string_view, bool*> flags{
         {"--no-fallbacks", nullptr},  // handled below (inverted)
         {"--no-skills", &noSkills},
         {"--list-skills", &cfg.listSkills},
         {"--no-chime", &noChime},
         {"--no-open-image", &noOpenImage},
+        {"--no-barge-in", &noBargeIn},
         {"--follow-up", &cfg.followUp},
         {"--think", &cfg.think},
         {"--list-devices", &cfg.listDevices},
@@ -327,6 +343,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
                                                 : std::string{kDefaultSystemPrompt};
     if (noChime) cfg.chime = false;
     if (noOpenImage) cfg.openImages = false;
+    if (noBargeIn) cfg.bargeIn = false;
     if (cfg.imageSteps < 1 || cfg.imageSteps > 150) return std::unexpected("--image-steps must be 1 to 150");
     if (cfg.imageSize < 64 || cfg.imageSize > 2048 || cfg.imageSize % 64 != 0) {
         return std::unexpected("--image-size must be a multiple of 64 from 64 to 2048");
@@ -343,14 +360,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     return cfg;
 }
 
-std::filesystem::path DefaultConfigFile() {
-#if defined(_WIN32)
-    auto home = GetEnv("USERPROFILE");
-#else
-    auto home = GetEnv("HOME");
-#endif
-    return std::filesystem::path{home.value_or(".")} / "hey-computer.json";
-}
+std::filesystem::path DefaultConfigFile() { return SettingsFile("hey-computer.json"); }
 
 std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_view text) {
     const auto j = nlohmann::json::parse(text, nullptr, false, /*ignore_comments=*/true);
@@ -367,7 +377,7 @@ std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_
         const std::string flag = "--" + key;
         if (value.is_boolean()) {
             // Options that default on are turned off with --no-<key>; the rest default off.
-            const bool defaultsOn = key == "chime" || key == "skills" || key == "fallbacks" || key == "open-image";
+            const bool defaultsOn = key == "chime" || key == "skills" || key == "fallbacks" || key == "open-image" || key == "barge-in";
             if (value.get<bool>()) {
                 if (!defaultsOn) out.push_back(flag);
             } else if (defaultsOn) {

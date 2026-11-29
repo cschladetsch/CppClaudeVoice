@@ -2,6 +2,7 @@
 
 #include "Config.hpp"
 #include "HeyPlugin.h"
+#include "Paths.hpp"
 
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
@@ -141,25 +142,7 @@ bool IsPluginFile(const std::filesystem::path& p) {
 
 }  // namespace
 
-std::filesystem::path DefaultPluginDir() {
-#if defined(_WIN32)
-    std::wstring buf(MAX_PATH, L'\0');
-    const DWORD n = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
-    if (n == 0) return "plugins";
-    buf.resize(n);
-    return std::filesystem::path{buf}.parent_path() / "plugins";
-#elif defined(__APPLE__)
-    char buf[4096];
-    uint32_t size = sizeof buf;
-    if (_NSGetExecutablePath(buf, &size) != 0) return "plugins";
-    return std::filesystem::path{buf}.parent_path() / "plugins";
-#else
-    std::error_code ec;
-    const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
-    if (ec) return "plugins";
-    return exe.parent_path() / "plugins";
-#endif
-}
+std::filesystem::path DefaultPluginDir() { return ExecutableDir() / "plugins"; }
 
 std::expected<LoadedPlugin, std::string> LoadPlugin(const std::filesystem::path& file, const Config& config) {
     auto lib = Library::Open(file);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Audio.hpp"
+#include "BargeIn.hpp"
 #include "ChatBackend.hpp"
 #include "Config.hpp"
 #include "Segmenter.hpp"
@@ -12,6 +13,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -20,31 +22,41 @@ namespace hc {
 
 /// The listen -> wake -> transcribe -> ask -> speak loop.
 ///
-///   Idle ──"hey computer …question"────────────▶ Answer ──skill? ─▶ do it
-///     │                                             │  └─ else ──▶ LLM
-///     └─"hey computer"─▶ AwaitQuestion ─utterance─▶ │
-///                         │ timeout                 ▼
-///                         └──────────▶ Idle ◀── speak reply
+/// While it talks, "Hey Computer …" interrupts the reply (BargeInListener)
+/// and is handled like the start of a new question; "Hey Computer, stop"
+/// just stops.
+///
+///   Idle ──"hey computer …question"─▶ Continue ─quiet for question-silence─▶ Answer ──skill? ─▶ do it
+///     │                                  └─more speech: append it ─────────▶ │  └─ else ──▶ LLM
+///     └─"hey computer"─▶ AwaitQuestion ─utterance (question-silence)──────▶ │
+///                         │ timeout                                          ▼
+///                         └──────────▶ Idle ◀──────────────────────────── speak reply
+///
+/// The wake phrase is cut at the short --silence-ms so "Yes?" comes quickly;
+/// a question is only over after the longer --question-silence-ms, so a pause
+/// to think doesn't cut it off.
 class Assistant {
 public:
+    using Clock = std::chrono::steady_clock;
+
     struct Ears {
-        Microphone& mic;
-        Transcriber& wake;
-        Transcriber& stt;
+        AudioSource& mic;
+        SpeechToText& wake;
+        SpeechToText& stt;
+        std::function<Clock::time_point()> now = {};  // default: Clock::now (tests pass a fake)
     };
 
     /// ears may be omitted for text mode.
     Assistant(const Config& config, ChatBackend& llm, SkillSet& skills, Speech& speech, std::optional<Ears> ears);
 
-    /// Voice loop; runs until stop becomes true. Requires ears.
+    /// Voice loop; runs until stop becomes true or a recorded source ends. Requires ears.
     void Run(const std::atomic<bool>& stop);
 
     /// Text-mode loop: reads questions from stdin.
     void RunText(const std::atomic<bool>& stop);
 
 private:
-    enum class State { Idle, AwaitQuestion };
-    using Clock = std::chrono::steady_clock;
+    enum class State { Idle, AwaitQuestion, Continue };
 
     void OnUtterance(std::span<const float> pcm);
     void Answer(const std::string& question);
@@ -53,6 +65,12 @@ private:
     /// The wake chime (if on) plus a short spoken "Yes?" so you know it heard.
     void Acknowledge();
     void Resume(bool followUp);
+    /// After being interrupted mid-reply: listen to the rest of what they said.
+    void OnBargeIn();
+    void Enter(State state);
+    [[nodiscard]] Clock::time_point Now() const;
+    /// Transcribes heard speech with the full model and strips any wake phrase.
+    std::string Question(std::span<const float> pcm);
     /// Speaks anything a skill wants to announce (timers). Returns true if it spoke.
     bool Announce();
 
@@ -70,6 +88,9 @@ private:
     State state_ = State::Idle;
     Clock::time_point deadline_{};
     Clock::time_point lastExchange_{};
+    std::vector<float> pending_;   // Continue: the speech so far (wake phrase + question)
+    std::string pendingQuestion_;  // and what it was heard as
+    std::optional<BargeInListener::Heard> bargedIn_;  // set when the last Say was interrupted
 };
 
 }  // namespace hc

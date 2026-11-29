@@ -19,11 +19,13 @@ add_library(hc_core STATIC
     Actions.cpp
     Assistant.cpp
     Audio.cpp
+    BargeIn.cpp
     Anthropic.cpp
     Config.cpp
     Http.cpp
     ImageGen.cpp
     Models.cpp
+    Paths.cpp
     Ollama.cpp
     Plugins.cpp
     Process.cpp

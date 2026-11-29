@@ -1,5 +1,5 @@
 {
-  "_readme": "Copy to ~/actions.json (%USERPROFILE%\\actions.json on Windows). Each phrase is matched against what you say after the wake word, ignoring case, punctuation and lead-ins such as 'please' or 'can you'. A phrase may contain one {text}; whatever you say there is passed to the command as $env:HEY_TEXT (never pasted into the command itself) and can be used in 'say'. Commands run in PowerShell, hidden, unless 'console' is true. The file is re-read whenever it changes.",
+  "_readme": "Copy to actions.json in the repository root (next to bin). Each phrase is matched against what you say after the wake word, ignoring case, punctuation and lead-ins such as 'please' or 'can you'. A phrase may contain one {text}; whatever you say there is passed to the command as $env:HEY_TEXT (never pasted into the command itself) and can be used in 'say'. Commands run in PowerShell, hidden, unless 'console' is true. The file is re-read whenever it changes.",
   "actions": [
     {
       "phrases": [

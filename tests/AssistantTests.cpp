@@ -1,0 +1,300 @@
+// The listening loop end to end, with scripted audio, a fake clock and a fake
+// transcriber. Each spoken phrase is a burst of square wave at its own level,
+// so the fake transcriber can "hear" exactly which phrases an utterance holds.
+
+#include "Assistant.hpp"
+#include "BargeIn.hpp"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cmath>
+#include <thread>
+
+namespace {
+
+using Clock = hc::Assistant::Clock;
+using std::chrono::milliseconds;
+
+class Script final : public hc::AudioSource {
+public:
+    explicit Script(Clock::time_point& now) : now_(now) { Pause(milliseconds{1000}); }  // room noise calibration
+
+    Script& Say(const std::string& words, milliseconds length) {
+        const float level = 0.05f * static_cast<float>(words_.size() + 1);
+        words_.push_back(words);
+        const auto n = Samples(length);
+        for (std::size_t i = 0; i < n; ++i) pcm_.push_back(i % 2 ? level : -level);
+        return *this;
+    }
+    Script& Pause(milliseconds length) {
+        pcm_.resize(pcm_.size() + Samples(length), 0.0f);
+        return *this;
+    }
+
+    std::vector<float> Read(milliseconds timeout) override {
+        now_ += timeout;
+        const auto n = std::min(pcm_.size() - pos_, Samples(timeout));
+        std::vector<float> out(pcm_.begin() + static_cast<std::ptrdiff_t>(pos_),
+                               pcm_.begin() + static_cast<std::ptrdiff_t>(pos_ + n));
+        pos_ += n;
+        return out;
+    }
+    void Flush() override {}
+    [[nodiscard]] bool Finished() const override { return pos_ >= pcm_.size(); }
+
+    /// The phrases in pcm, in order.
+    [[nodiscard]] std::string Hear(std::span<const float> pcm) const {
+        // A frame straddling a phrase edge has an in-between level, so a
+        // phrase only counts once two frames in a row agree on it.
+        std::string out;
+        std::size_t last = 0, previous = 0;
+        for (std::size_t i = 0; i + 480 <= pcm.size(); i += 480) {
+            const auto rms = hc::Segmenter::Rms(pcm.subspan(i, 480));
+            const auto k = static_cast<std::size_t>(std::lround(rms / 0.05f));
+            const bool steady = k == previous;
+            previous = k;
+            if (!steady || k == 0 || k == last || k > words_.size()) continue;
+            last = k;
+            if (!out.empty()) out += ' ';
+            out += words_[k - 1];
+        }
+        return out;
+    }
+
+private:
+    static std::size_t Samples(milliseconds ms) { return static_cast<std::size_t>(hc::kCaptureRate * ms.count() / 1000); }
+
+    Clock::time_point& now_;
+    std::vector<float> pcm_;
+    std::size_t pos_ = 0;
+    std::vector<std::string> words_;
+};
+
+class FakeStt final : public hc::SpeechToText {
+public:
+    explicit FakeStt(const Script& script) : script_(script) {}
+    std::expected<std::string, std::string> Transcribe(std::span<const float> pcm, std::string_view) override {
+        return script_.Hear(pcm);
+    }
+
+private:
+    const Script& script_;
+};
+
+class FakeLlm final : public hc::ChatBackend {
+public:
+    std::expected<hc::ChatReply, std::string> Ask(std::string_view text) override {
+        asked.emplace_back(text);
+        return hc::ChatReply{.text = "Okay.", .stopReason = "end", .model = "fake"};
+    }
+    void Reset() override {}
+    [[nodiscard]] std::size_t Turns() const override { return asked.size(); }
+    [[nodiscard]] std::string Name() const override { return "Fake"; }
+    std::vector<std::string> asked;
+};
+
+/// Silently "talks" for 4 s of script time per sentence, or until interrupted.
+/// Nothing advances the script while only an acknowledgement plays, so that
+/// gives up after a moment of real time.
+class BlockingSpeech final : public hc::Speech {
+public:
+    BlockingSpeech(const Script& script, const Clock::time_point& now) : script_(script), now_(now) {}
+
+protected:
+    std::expected<void, std::string> Render(const std::string&, const std::filesystem::path&) override {
+        const auto start = now_;
+        const auto realLimit = std::chrono::steady_clock::now() + milliseconds{300};
+        while (!Interrupted() && !script_.Finished() && now_ - start < std::chrono::seconds{4} &&
+               std::chrono::steady_clock::now() < realLimit) {
+            std::this_thread::sleep_for(milliseconds{1});
+        }
+        return {};
+    }
+
+private:
+    const Script& script_;
+    const Clock::time_point& now_;
+};
+
+struct Rig {
+    Clock::time_point now{};
+    Script script{now};
+    FakeStt stt{script};
+    FakeLlm llm;
+    hc::SkillSet skills;
+    BlockingSpeech speech{script, now};
+    hc::Config config = [] {
+        hc::Config c;
+        c.skills = false;  // everything goes to the fake LLM
+        c.chime = false;   // no audio device in tests
+        return c;
+    }();
+
+    std::vector<std::string> Run() {
+        const std::atomic<bool> stop{false};
+        hc::Assistant assistant{config, llm, skills, speech,
+                                hc::Assistant::Ears{.mic = script, .wake = stt, .stt = stt, .now = [this] { return now; }}};
+        assistant.Run(stop);
+        return llm.asked;
+    }
+};
+
+TEST(Listening, WakePhraseAndQuestionInOneBreath) {
+    Rig r;
+    r.script.Say("hey computer what time is it", milliseconds{1800}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"what time is it"});
+}
+
+TEST(Listening, IgnoresSpeechWithoutTheWakePhrase) {
+    Rig r;
+    r.script.Say("what time is it", milliseconds{1200}).Pause(milliseconds{3000});
+    EXPECT_TRUE(r.Run().empty());
+}
+
+TEST(Listening, BareWakePhraseThenQuestion) {
+    Rig r;
+    r.script.Say("hey computer", milliseconds{700}).Pause(milliseconds{1200});
+    r.script.Say("what time is it", milliseconds{1000}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"what time is it"});
+}
+
+TEST(Listening, BareWakePhraseTimesOut) {
+    Rig r;
+    r.script.Say("hey computer", milliseconds{700}).Pause(milliseconds{3000});
+    EXPECT_TRUE(r.Run().empty());  // and Run returns: back to sleep, then the recording ends
+}
+
+// Regression: a one-second pause to think used to end the question.
+TEST(Listening, PauseMidQuestionAfterWakePhrase) {
+    Rig r;
+    r.script.Say("hey computer what's the", milliseconds{1400}).Pause(milliseconds{1000});
+    r.script.Say("weather in paris", milliseconds{900}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"what's the weather in paris"});
+}
+
+TEST(Listening, PauseMidQuestionAfterBareWakePhrase) {
+    Rig r;
+    r.script.Say("hey computer", milliseconds{700}).Pause(milliseconds{1200});
+    r.script.Say("set a timer", milliseconds{800}).Pause(milliseconds{1100});
+    r.script.Say("for ten minutes", milliseconds{900}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"set a timer for ten minutes"});
+}
+
+TEST(Listening, QuestionSilenceIsConfigurable) {
+    Rig r;
+    r.config.questionSilence = milliseconds{800};  // the old behaviour
+    r.script.Say("hey computer what's the", milliseconds{1400}).Pause(milliseconds{1000});
+    r.script.Say("weather", milliseconds{600}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"what's the"});
+}
+
+TEST(Listening, LongPauseEndsTheQuestion) {
+    Rig r;
+    r.script.Say("hey computer what time is it", milliseconds{1800}).Pause(milliseconds{2500});
+    r.script.Say("unrelated chatter", milliseconds{900}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"what time is it"});
+}
+
+TEST(Listening, SeveralQuestionsInARow) {
+    Rig r;
+    r.script.Say("hey computer what time is it", milliseconds{1800}).Pause(milliseconds{2500});
+    r.script.Say("hey computer tell me a joke", milliseconds{1800}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), (std::vector<std::string>{"what time is it", "tell me a joke"}));
+}
+
+TEST(AudioFile, ResamplesAndPadsWithSilence) {
+    const std::array<float, 4> in{0.0f, 1.0f, 0.0f, -1.0f};
+    const auto up = hc::Resample(in, 8000, 16000);
+    ASSERT_EQ(up.size(), 8u);
+    EXPECT_FLOAT_EQ(up[1], 0.5f);
+    EXPECT_FLOAT_EQ(up[2], 1.0f);
+    EXPECT_EQ(hc::Resample(in, 16000, 16000).size(), 4u);
+
+    hc::AudioFile file{std::vector<float>(1600, 0.5f), false};
+    EXPECT_FALSE(file.Finished());
+    EXPECT_EQ(file.Read(milliseconds{100}).size(), 1600u);
+    std::size_t rest = 0;
+    while (!file.Finished()) rest += file.Read(milliseconds{100}).size();
+    EXPECT_EQ(rest, hc::kCaptureRate * 4u);
+}
+
+}  // namespace
+
+namespace {
+
+TEST(Listening, SilenceOptions) {
+    const std::array<std::string_view, 6> args{"--question-silence-ms", "2000", "--silence-ms", "600", "--listen-file",
+                                               "talk.wav"};
+    auto c = hc::ParseCommandLine(args);
+    ASSERT_TRUE(c) << c.error();
+    EXPECT_EQ(c->questionSilence, std::chrono::milliseconds{2000});
+    EXPECT_EQ(c->silenceHangover, std::chrono::milliseconds{600});
+    EXPECT_EQ(c->listenFile, std::filesystem::path{"talk.wav"});
+    EXPECT_EQ(hc::Config{}.questionSilence, std::chrono::milliseconds{1500});
+}
+
+}  // namespace
+
+namespace {
+
+TEST(BargeIn, HearsTheWakePhraseOverTheReply) {
+    Clock::time_point now{};
+    Script script{now};
+    script.Say("and so the dragon flew over the", milliseconds{2500}).Say("hey computer stop", milliseconds{1000});
+    script.Pause(milliseconds{500});
+    FakeStt stt{script};
+    const hc::WakePhrases phrases{{"hey computer"}};
+    hc::BargeInListener listener{script, stt, phrases, "Hey Computer.", {}};
+    std::stop_source never;
+    const auto heard = listener.Listen(never.get_token());
+    ASSERT_TRUE(heard.has_value());
+    EXPECT_EQ(heard->question, "stop");
+}
+
+TEST(BargeIn, IgnoresItsOwnVoice) {
+    Clock::time_point now{};
+    Script script{now};
+    script.Say("the weather in paris is sunny", milliseconds{3000});
+    FakeStt stt{script};
+    const hc::WakePhrases phrases{{"hey computer"}};
+    hc::BargeInListener listener{script, stt, phrases, "Hey Computer.", {}};
+    std::stop_source never;
+    EXPECT_FALSE(listener.Listen(never.get_token()).has_value());
+}
+
+TEST(BargeIn, InterruptWithANewQuestion) {
+    Rig r;
+    r.script.Say("hey computer tell me a story", milliseconds{1800}).Pause(milliseconds{2000});
+    // ... it starts telling the story, and is interrupted:
+    r.script.Say("hey computer what about dragons", milliseconds{1500}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), (std::vector<std::string>{"tell me a story", "what about dragons"}));
+}
+
+TEST(BargeIn, StopJustStops) {
+    Rig r;
+    r.script.Say("hey computer tell me a story", milliseconds{1800}).Pause(milliseconds{2000});
+    r.script.Say("hey computer stop", milliseconds{900}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"tell me a story"});
+}
+
+TEST(BargeIn, CanBeTurnedOff) {
+    Rig r;
+    r.config.bargeIn = false;
+    r.script.Say("hey computer tell me a story", milliseconds{1800}).Pause(milliseconds{2000});
+    r.script.Say("hey computer what about dragons", milliseconds{1500}).Pause(milliseconds{3000});
+    // Without barge-in the second question is heard after the reply instead.
+    EXPECT_EQ(r.Run(), (std::vector<std::string>{"tell me a story", "what about dragons"}));
+    EXPECT_FALSE(r.speech.Interrupted());
+}
+
+TEST(BargeIn, StopCommands) {
+    for (auto s : {"stop", "Stop.", "okay stop", "never mind", "Shut up!", "be quiet please", "that's enough"}) {
+        EXPECT_TRUE(hc::IsStopCommand(s)) << s;
+    }
+    for (auto s : {"stop the timer", "what's a bus stop", "cancel my timer", "tell me about quiet places"}) {
+        EXPECT_FALSE(hc::IsStopCommand(s)) << s;
+    }
+}
+
+}  // namespace

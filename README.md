@@ -6,7 +6,7 @@ An always-on, Alexa-style voice assistant in C++23. Say **"Hey Computer"**
 or anything else. Built-in skills answer live requests themselves (time,
 date, weather from Open-Meteo, timers and reminders, volume, opening apps,
 folders and websites, web search), skills are pluggable (one file each, or a
-DLL through a C ABI), and your own phrases in `~/actions.json` run
+DLL through a C ABI), and your own phrases in `actions.json` run
 PowerShell commands you write. Everything else goes to the LLM. By default
 everything runs locally with free, open models: answers come from DeepSeek on
 your own Ollama server, the same setup CppLocalLlmCodeAssist uses.
@@ -91,15 +91,33 @@ sequenceDiagram
 stateDiagram-v2
     [*] --> Idle
     Idle --> Idle: utterance without wake phrase
-    Idle --> Answering: "Hey Computer" + question
+    Idle --> Continue: "Hey Computer" + question
+    Continue --> Answering: quiet for --question-silence-ms
+    Continue --> Answering: more speech after a pause (appended)
     Idle --> AwaitQuestion: bare "Hey Computer" (chime + "Yes?")
     Idle --> Idle: timer fires (announced)
-    AwaitQuestion --> Answering: next utterance
+    AwaitQuestion --> Answering: next utterance (ends after --question-silence-ms)
     AwaitQuestion --> Idle: command timeout (falling chime)
-    Answering --> Idle: reply spoken
+    Answering --> Idle: reply spoken, or "Hey Computer, stop" while speaking
+    Answering --> Continue: "Hey Computer" + question while speaking (barge-in)
+    Answering --> AwaitQuestion: bare "Hey Computer" while speaking
     Answering --> AwaitQuestion: reply spoken and --follow-up
     Answering --> Idle: "new conversation" clears history
 ```
+
+The wake phrase ends after a short silence (`--silence-ms`, 800 ms) so the
+"Yes?" comes quickly. A question ends only after a longer one
+(`--question-silence-ms`, 1500 ms), so you can stop to think mid-sentence:
+"Hey Computer, what's the ... weather in Paris" is one question. Raise it if
+you still get cut off.
+
+You can interrupt it while it talks: "Hey Computer, stop" (or "never mind",
+"shut up", "that's enough") stops the reply, and "Hey Computer" with a new
+question stops it and asks that instead.
+
+`--listen-file talk.wav -v` runs a recording through the same pipeline
+instead of the microphone and prints what each utterance was heard as,
+which is the quickest way to see why a wake phrase was missed.
 
 ### Speech pipeline
 
@@ -322,12 +340,12 @@ Useful options (`hey-computer --help` for all):
 | `--acks "Yes?\|Go ahead."`, `--no-chime` | What a bare wake word answers with (`none` = chime only) |
 | `--skills timer,clock`, `--disable-skills open`, `--list-skills` | Choose skills |
 | `--plugins DIR` | Plugin directory (default `bin/plugins`) |
-| `--config FILE` | Options file (default `~/hey-computer.json`) |
+| `--config FILE` | Options file (default `hey-computer.json` in the repo root) |
 | `--persona adult` | Frank, uncensored answers with swearing allowed, for adults who opt in (default: `default`) |
 | `--system "..."`, `--system-file FILE` | Your own system prompt (beats `--persona`) |
 | `--location "Sydney"` / `--location "-33.87,151.21"` | Weather home (default: from your IP address) |
 | `--units metric\|imperial` | Weather units (default: imperial in the US, metric elsewhere) |
-| `--actions FILE` | Custom actions file (default `~/actions.json`) |
+| `--actions FILE` | Custom actions file (default `actions.json` in the repo root) |
 | `--no-skills` | Send everything to the LLM |
 | `--list-devices`, `--device N` | Pick a microphone |
 | `--stt-model small.en` | More accurate transcription (any ggml whisper model name) |
@@ -342,10 +360,12 @@ Useful options (`hey-computer --help` for all):
 | `--ollama-url http://host:11434` | Use Ollama on another machine |
 | `-v` | Debug logs: transcripts, noise floor, whisper output |
 
-### Settings file: `~/hey-computer.json`
+### Settings file: `hey-computer.json`
 
-Everything above can live in `~/hey-computer.json` (`%USERPROFILE%\hey-computer.json`
-on Windows, or `--config FILE`), so you don't retype it. Keys are the long
+Everything above can live in `hey-computer.json` in the repository root (next
+to `bin/`; or `--config FILE`), so you don't retype it. It and `actions.json`
+are your own settings, so `.gitignore` keeps them out of commits. A copy left
+in your home folder from older versions still works, with a warning to move it. Keys are the long
 options without the dashes, lists repeat the option, and the command line
 wins. Start from [`hey-computer.example.json`](hey-computer.example.json):
 
@@ -393,7 +413,7 @@ instead of pretending ("Opening File Explorer now" while nothing happens).
 flowchart TD
     Q["request after the wake word"] --> R{"'new conversation'?"}
     R -->|yes| Reset["clear history"]
-    R -->|no| C{"~/actions.json phrase?"}
+    R -->|no| C{"actions.json phrase?"}
     C -->|yes| PS["powershell -Command (your command)<br/>spoken {text} in $env:HEY_TEXT"]
     C -->|no| H{"help / timer / clock /<br/>weather / volume?"}
     H -->|timer| T["TimerSkill<br/>announces when due"]
@@ -460,7 +480,7 @@ flowchart LR
   (more than four steps turns classifier-free guidance on). Nothing filters
   prompts or pictures; it's your machine.
 
-| Option (or `~/hey-computer.json` key) | Default |
+| Option (or `hey-computer.json` key) | Default |
 |---|---|
 | `--image-backend` | `auto` |
 | `--image-url` | `http://127.0.0.1:7860` |
@@ -532,10 +552,10 @@ sequenceDiagram
     H->>D: destroy(instance), then FreeLibrary
 ```
 
-### Your own actions: `~/actions.json`
+### Your own actions: `actions.json`
 
-Map any phrase to any PowerShell command (`%USERPROFILE%\actions.json` on
-Windows, `--actions FILE` to use another path). Your phrases are checked
+Map any phrase to any PowerShell command in `actions.json` in the repository
+root (`--actions FILE` to use another path). Your phrases are checked
 before the built-in skills, so you can override them. The file is re-read
 whenever it changes; a broken edit is logged and the last good version stays
 in use. Start from [`actions.example.json`](actions.example.json):
@@ -657,7 +677,7 @@ include/          all headers (hc_core's public include directory)
   skills/         one header per built-in skill
 src/
   main.cpp        wiring, options file, signal handling
-  Assistant.cpp   Idle → AwaitQuestion → Answer state machine, wake replies, timer announcements
+  Assistant.cpp   Idle → (Continue | AwaitQuestion) → Answer state machine, wake replies, timer announcements
   Skill.cpp       ISkill registry, SkillSet, enable/disable
   Plugins.cpp     loads plugin DLLs / shared objects
   skills/         one file per built-in skill, each self-registering:
@@ -665,6 +685,8 @@ src/
   ImageGen.cpp    picture backends: stable-diffusion.cpp (fetched on first use) and A1111/Forge
   Actions.cpp     allowlisted open/launch/search router used by OpenSkill
   Volume.cpp      master volume: Core Audio on Windows, pactl/osascript elsewhere
+  BargeIn.cpp     listens for the wake phrase while it talks, to interrupt replies
+  Paths.cpp       exe dir and repo root, where hey-computer.json and actions.json live
   Acknowledger.cpp  random, never-repeating "Yes?" replies
   Utterance.cpp   text normalisation and spoken-number parsing shared by the skills
   WakeWord.cpp    wake phrases: sound-alike matching, several phrases, reset-command detection
@@ -679,11 +701,11 @@ src/
   Process.cpp     spawn without a shell (CreateProcessW / posix_spawnp)
   Config.cpp      CLI and options-file parsing
 plugins/          sample C plugin (dice) and hc_add_plugin()
-tests/            GoogleTest suites, one file per component (167 tests, all offline),
+tests/            GoogleTest suites, one file per component (186 tests, all offline),
                   including the plugin loader against the real dice plugin
 docs/             demo GIF, its transcript and the script that renders it
-actions.example.json     sample ~/actions.json
-hey-computer.example.json  sample ~/hey-computer.json
+actions.example.json     sample actions.json (copy to the repo root; git-ignored)
+hey-computer.example.json  sample hey-computer.json (copy to the repo root; git-ignored)
 b.ps1 bt.ps1 r.ps1  build / build+test / build+run
 ```
 
@@ -692,7 +714,12 @@ b.ps1 bt.ps1 r.ps1  build / build+test / build+run
 - Wake spotting runs whisper on every utterance's first 2.5 s, which costs
   roughly 50–150 ms of CPU per utterance with `tiny.en`. It only runs when the
   VAD hears something, but a TV in the room will keep it busy.
-- The microphone is ignored while the assistant is thinking or speaking, so the
-  assistant doesn't hear itself; you can't interrupt a reply by voice yet.
+- While it is thinking, the microphone is ignored. While it is speaking, it
+  listens for the wake phrase only: "Hey Computer, stop" cuts the reply off,
+  and "Hey Computer, what about tomorrow?" cuts it off and asks the new question
+  (`--no-barge-in` turns this off). There's no echo cancellation, so instead of
+  waiting for silence it transcribes the last 3 s every 0.75 s and looks for
+  the wake phrase, which costs some CPU while it talks. On a laptop with
+  speakers near the microphone, speak up a little.
 - Piper's 2023.11.14-2 macOS binaries are known to be flaky; use
   `--tts espeak` or `--piper-exe` with your own build if it fails there.

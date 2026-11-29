@@ -114,6 +114,11 @@ void Segmenter::Finish(std::vector<std::vector<float>>& out) {
     rmsSum_ = 0.0f;
 }
 
+void Segmenter::SetHangover(std::chrono::milliseconds hangover) {
+    cfg_.hangover = hangover;
+    hangoverFrames_ = Frames(hangover, cfg_.frame);
+}
+
 void Segmenter::Reset() {
     pending_.clear();
     preRoll_.clear();

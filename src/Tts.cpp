@@ -92,10 +92,12 @@ std::expected<void, std::string> Speech::SayPrepared(std::string_view phrase) {
         if (auto it = prepared_.find(phrase); it != prepared_.end()) wav = it->second;
     }
     if (wav.empty()) return Say(phrase);
-    return speaker::PlayFile(wav);
+    interrupted_ = false;
+    return speaker::PlayFile(wav, &interrupted_);
 }
 
 std::expected<void, std::string> Speech::Say(std::string_view text) {
+    interrupted_ = false;
     const auto sentences = SplitSentences(SpeakableText(text));
     if (sentences.empty()) return {};
 
@@ -133,13 +135,17 @@ std::expected<void, std::string> Speech::Say(std::string_view text) {
             next = std::move(ready.front());
             ready.pop_front();
         }
+        std::error_code ec;
+        if (interrupted_) {  // barged in: stop rendering and drop what's left
+            fs::remove(next.wav, ec);
+            break;
+        }
         if (next.error) {
             if (!firstError) firstError = next.error;
             continue;
         }
-        std::error_code ec;
         if (fs::exists(next.wav, ec)) {
-            if (auto ok = speaker::PlayFile(next.wav); !ok && !firstError) firstError = ok.error();
+            if (auto ok = speaker::PlayFile(next.wav, &interrupted_); !ok && !firstError) firstError = ok.error();
             fs::remove(next.wav, ec);
         }
     }

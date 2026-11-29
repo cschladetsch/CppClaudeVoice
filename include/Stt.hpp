@@ -11,17 +11,26 @@ struct whisper_context;
 
 namespace hc {
 
-/// whisper.cpp speech-to-text over 16 kHz mono PCM.
-class Transcriber {
+/// Speech to text over 16 kHz mono PCM (whisper in the app, fakes in tests).
+class SpeechToText {
+public:
+    virtual ~SpeechToText() = default;
+    /// prompt biases the decoder toward expected vocabulary (e.g. "Hey Computer.").
+    virtual std::expected<std::string, std::string> Transcribe(std::span<const float> pcm,
+                                                               std::string_view prompt = {}) = 0;
+};
+
+/// whisper.cpp speech-to-text.
+class Transcriber final : public SpeechToText {
 public:
     static std::expected<std::unique_ptr<Transcriber>, std::string> Load(const std::filesystem::path& model,
                                                                          int threads);
-    ~Transcriber();
+    ~Transcriber() override;
     Transcriber(const Transcriber&) = delete;
     Transcriber& operator=(const Transcriber&) = delete;
 
-    /// prompt biases the decoder toward expected vocabulary (e.g. "Hey Computer.").
-    std::expected<std::string, std::string> Transcribe(std::span<const float> pcm, std::string_view prompt = {});
+    std::expected<std::string, std::string> Transcribe(std::span<const float> pcm,
+                                                       std::string_view prompt = {}) override;
 
     /// Routes whisper/ggml logging through spdlog (debug level) instead of stderr.
     static void QuietLogging();

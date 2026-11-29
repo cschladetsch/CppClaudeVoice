@@ -1,5 +1,5 @@
 {
-  "_readme": "Copy to ~/hey-computer.json (%USERPROFILE%\\hey-computer.json on Windows), or pass --config FILE. Keys are the long command-line options without the leading dashes; lists repeat the option; true/false switch flags. Anything given on the command line wins over this file.",
+  "_readme": "Copy to hey-computer.json in the repository root (next to bin), or pass --config FILE. Keys are the long command-line options without the leading dashes; lists repeat the option; true/false switch flags. Anything given on the command line wins over this file.",
   "wake-word": [
     "hey computer",
     "ok computer"

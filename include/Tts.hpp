@@ -3,6 +3,7 @@
 #include "Config.hpp"
 #include "Models.hpp"
 
+#include <atomic>
 #include <expected>
 #include <filesystem>
 #include <map>
@@ -28,6 +29,12 @@ public:
     /// Plays a prepared phrase, or falls back to Say.
     std::expected<void, std::string> SayPrepared(std::string_view phrase);
 
+    /// Stops the Say() in progress (from another thread): the current
+    /// sentence is cut off and the rest are skipped. Cleared when the next
+    /// Say starts.
+    void Interrupt() { interrupted_ = true; }
+    [[nodiscard]] bool Interrupted() const { return interrupted_; }
+
 protected:
     Speech();
     virtual std::expected<void, std::string> Render(const std::string& sentence, const std::filesystem::path& wav) = 0;
@@ -35,6 +42,7 @@ protected:
 
 private:
     std::filesystem::path workDir_;
+    std::atomic<bool> interrupted_{false};
     std::mutex preparedMutex_;
     std::map<std::string, std::filesystem::path, std::less<>> prepared_;
 };

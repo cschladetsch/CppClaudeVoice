@@ -74,7 +74,7 @@ std::expected<std::unique_ptr<hc::ChatBackend>, std::string> MakeBackend(hc::Con
 int main(int argc, char** argv) {
     std::vector<std::string_view> args(argv + 1, argv + argc);
 
-    // Options file first (~/hey-computer.json or --config FILE); the command line wins.
+    // Options file first (<repo>/hey-computer.json or --config FILE); the command line wins.
     std::optional<std::filesystem::path> configFile;
     for (std::size_t i = 0; i < args.size(); ++i) {
         if (args[i] == "--config" && i + 1 < args.size()) configFile = std::filesystem::path{std::string{args[i + 1]}};
@@ -172,10 +172,19 @@ int main(int argc, char** argv) {
     if (config.textMode) {
         hc::Assistant{config, **llm, skills, voice, std::nullopt}.RunText(g_stop);
     } else {
-        auto mic = hc::Microphone::Open(config.captureDevice);
-        if (!mic) return Fail(mic.error());
+        std::unique_ptr<hc::AudioSource> source;
+        if (config.listenFile) {
+            auto file = hc::AudioFile::Load(*config.listenFile);
+            if (!file) return Fail(file.error());
+            source = std::move(*file);
+        } else {
+            auto mic = hc::Microphone::Open(config.captureDevice);
+            if (!mic) return Fail(mic.error());
+            source = std::move(*mic);
+        }
         hc::Transcriber& wakeModel = wake ? *wake : *stt;
-        hc::Assistant{config, **llm, skills, voice, hc::Assistant::Ears{**mic, wakeModel, *stt}}.Run(g_stop);
+        hc::Assistant{config, **llm, skills, voice, hc::Assistant::Ears{.mic = *source, .wake = wakeModel, .stt = *stt, .now = {}}}
+            .Run(g_stop);
     }
     std::cout << "\nBye.\n";
     return 0;

@@ -30,6 +30,8 @@ public:
     /// Returns any utterances completed by this chunk.
     std::vector<std::vector<float>> Push(std::span<const float> pcm);
     void Reset();
+    /// Trailing silence that ends an utterance from now on.
+    void SetHangover(std::chrono::milliseconds hangover);
 
     [[nodiscard]] bool InSpeech() const { return inSpeech_; }
     [[nodiscard]] float NoiseFloor() const { return floor_; }

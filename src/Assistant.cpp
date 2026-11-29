@@ -6,6 +6,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 
 namespace hc {
 namespace {
@@ -42,24 +43,38 @@ void Assistant::Run(const std::atomic<bool>& stop) {
     std::cout << std::format("Listening. Say \"{}\" followed by a question or command (Ctrl+C to quit).\n",
                              wake_.Primary().Display())
               << std::flush;
-    auto lastLevelLog = Clock::now();
+    Enter(State::Idle);
+    auto lastLevelLog = Now();
     while (!stop.load()) {
-        if (Announce()) {
-            ears_->mic.Flush();  // don't transcribe our own announcement
-            segmenter_.Reset();
+        if (state_ == State::Idle) {
+            if (Announce()) {
+                if (bargedIn_) {
+                    OnBargeIn();
+                } else {
+                    ears_->mic.Flush();  // don't transcribe our own announcement
+                    segmenter_.Reset();
+                }
+            }
+            if (ears_->mic.Finished() && !segmenter_.InSpeech()) return;
         }
         const auto pcm = ears_->mic.Read(std::chrono::milliseconds{100});
         for (auto& utterance : segmenter_.Push(pcm)) {
             OnUtterance(utterance);
             if (stop.load()) return;
         }
-        if (state_ == State::AwaitQuestion && Clock::now() > deadline_ && !segmenter_.InSpeech()) {
-            spdlog::info("no question heard, going back to sleep");
-            if (config_.chime) Cue({660.0f, 440.0f});
-            Resume(false);
+        if (Now() > deadline_ && !segmenter_.InSpeech()) {
+            if (state_ == State::AwaitQuestion) {
+                spdlog::info("no question heard, going back to sleep");
+                if (config_.chime) Cue({660.0f, 440.0f});
+                Resume(false);
+            } else if (state_ == State::Continue) {
+                // They stopped talking: the question was all in the first utterance.
+                pending_.clear();
+                Answer(std::exchange(pendingQuestion_, {}));
+            }
         }
-        if (config_.verbose && Clock::now() - lastLevelLog > std::chrono::seconds{5}) {
-            lastLevelLog = Clock::now();
+        if (config_.verbose && Now() - lastLevelLog > std::chrono::seconds{5}) {
+            lastLevelLog = Now();
             spdlog::debug("noise floor {:.4f}, threshold {:.4f}", segmenter_.NoiseFloor(), segmenter_.Threshold());
         }
     }
@@ -92,19 +107,23 @@ void Assistant::RunText(const std::atomic<bool>& stop) {
 void Assistant::OnUtterance(std::span<const float> pcm) {
     const double seconds = static_cast<double>(pcm.size()) / kCaptureRate;
 
+    if (state_ == State::Continue) {
+        // More speech after a pause: it's the rest of the question.
+        spdlog::debug("question continues ({:.1f}s)", seconds);
+        pending_.insert(pending_.end(), pcm.begin(), pcm.end());
+        const std::string all = Question(pending_);
+        pending_.clear();
+        Answer(all.empty() ? std::exchange(pendingQuestion_, {}) : all);
+        pendingQuestion_.clear();
+        return;
+    }
+
     if (state_ == State::AwaitQuestion) {
-        auto text = ears_->stt.Transcribe(pcm);
-        if (!text) {
-            spdlog::error("{}", text.error());
-            return;
-        }
-        spdlog::debug("question ({:.1f}s): '{}'", seconds, *text);
-        if (text->empty()) return;  // noise; keep waiting until the deadline
-        // People often repeat the wake phrase; strip it.
-        const auto again = wake_.Find(*text);
-        const std::string question = again ? again->remainder : *text;
+        const std::string question = Question(pcm);
+        spdlog::debug("question ({:.1f}s): '{}'", seconds, question);
         if (question.empty()) {
-            deadline_ = Clock::now() + config_.commandTimeout;
+            // Noise, or they said the wake phrase again: keep waiting.
+            deadline_ = Now() + config_.commandTimeout;
             return;
         }
         Answer(question);
@@ -126,12 +145,7 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
     const bool sameModel = &ears_->wake == &ears_->stt;
     if (pcm.size() > head.size() || (!sameModel && !question.empty())) {
         // The question continues past the wake window, or deserves the better model.
-        auto full = ears_->stt.Transcribe(pcm, wakePrompt_);
-        if (full) {
-            spdlog::debug("full transcript: '{}'", *full);
-            const auto m = wake_.Find(*full);
-            question = m ? m->remainder : *full;
-        }
+        question = Question(pcm);
     }
 
     if (question.empty()) {
@@ -139,16 +153,37 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
         Acknowledge();
         ears_->mic.Flush();
         segmenter_.Reset();
-        state_ = State::AwaitQuestion;
-        deadline_ = Clock::now() + config_.commandTimeout;
+        Enter(State::AwaitQuestion);
+        deadline_ = Now() + config_.commandTimeout;
         return;
     }
-    Answer(question);
+    // "Hey computer, what's the ... [pause]": give them a moment to finish.
+    pending_.assign(pcm.begin(), pcm.end());
+    pendingQuestion_ = question;
+    Enter(State::Continue);
+    deadline_ = Now() + std::max(config_.questionSilence - config_.silenceHangover, std::chrono::milliseconds{0});
+}
+
+std::string Assistant::Question(std::span<const float> pcm) {
+    auto text = ears_->stt.Transcribe(pcm, wakePrompt_);
+    if (!text) {
+        spdlog::error("{}", text.error());
+        return {};
+    }
+    spdlog::debug("full transcript: '{}'", *text);
+    // People often say the wake phrase again; strip it.
+    const auto m = wake_.Find(*text);
+    return m ? m->remainder : *text;
 }
 
 void Assistant::Answer(const std::string& question) {
     std::cout << "You: " << question << '\n' << std::flush;
 
+    if (IsStopCommand(question)) {  // "Hey Computer, stop" (usually after interrupting it)
+        spdlog::info("stopped");
+        Resume(false);
+        return;
+    }
     if (IsResetCommand(question)) {
         llm_.Reset();
         Say("Okay, starting a new conversation.");
@@ -183,7 +218,27 @@ void Assistant::Answer(const std::string& question) {
 
 void Assistant::Say(std::string_view text) {
     std::scoped_lock lock{speakMutex_};
-    if (auto ok = speech_.Say(text); !ok) spdlog::error("speech: {}", ok.error());
+    if (!ears_ || !config_.bargeIn) {
+        if (auto ok = speech_.Say(text); !ok) spdlog::error("speech: {}", ok.error());
+        return;
+    }
+    std::optional<BargeInListener::Heard> heard;
+    {
+        // The main loop is blocked here, so the watcher has the microphone to itself.
+        std::jthread watcher([&](std::stop_token stop) {
+            BargeInListener listener{ears_->mic, ears_->wake, wake_, wakePrompt_,
+                                     {.window = std::chrono::milliseconds{3000},
+                                      .step = std::chrono::milliseconds{750},
+                                      .threshold = segmenter_.Threshold()}};
+            heard = listener.Listen(stop);
+            if (heard) speech_.Interrupt();
+        });
+        if (auto ok = speech_.Say(text); !ok) spdlog::error("speech: {}", ok.error());
+    }  // stops and joins the watcher
+    if (heard) {
+        spdlog::info("interrupted");
+        bargedIn_ = std::move(heard);
+    }
 }
 
 bool Assistant::Announce() {
@@ -213,17 +268,48 @@ void Assistant::Cue(std::initializer_list<float> hz) {
 
 void Assistant::Resume(bool followUp) {
     if (!ears_) return;  // text mode
+    if (bargedIn_) {
+        OnBargeIn();
+        return;
+    }
     // Discard anything the mic captured while we were thinking or talking,
     // including our own voice.
     ears_->mic.Flush();
     segmenter_.Reset();
     if (followUp) {
-        state_ = State::AwaitQuestion;
-        deadline_ = Clock::now() + config_.commandTimeout;
+        Enter(State::AwaitQuestion);
+        deadline_ = Now() + config_.commandTimeout;
         if (config_.chime) Cue({440.0f, 660.0f});
     } else {
-        state_ = State::Idle;
+        Enter(State::Idle);
     }
+}
+
+void Assistant::OnBargeIn() {
+    const auto heard = std::exchange(bargedIn_, std::nullopt);
+    std::cout << "[interrupted]\n" << std::flush;
+    // No mic flush: they are still talking, and the rest of it is queued.
+    segmenter_.Reset();
+    const std::string question = heard->question.empty() ? std::string{} : Question(heard->pcm);
+    if (question.empty()) {
+        Enter(State::AwaitQuestion);
+        deadline_ = Now() + config_.commandTimeout;
+        if (config_.chime) Cue({440.0f, 660.0f});
+        return;
+    }
+    pending_ = heard->pcm;
+    pendingQuestion_ = question;
+    Enter(State::Continue);
+    deadline_ = Now() + config_.questionSilence;
+}
+
+void Assistant::Enter(State state) {
+    state_ = state;
+    segmenter_.SetHangover(state == State::Idle ? config_.silenceHangover : config_.questionSilence);
+}
+
+Assistant::Clock::time_point Assistant::Now() const {
+    return ears_ && ears_->now ? ears_->now() : Clock::now();
 }
 
 }  // namespace hc

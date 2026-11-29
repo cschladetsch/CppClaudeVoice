@@ -135,6 +135,47 @@ void Microphone::Flush() {
 }
 
 // ---------------------------------------------------------------------------
+// Recorded input
+
+std::vector<float> Resample(std::span<const float> pcm, std::uint32_t from, std::uint32_t to) {
+    if (from == to || pcm.empty()) return {pcm.begin(), pcm.end()};
+    const auto n = static_cast<std::size_t>(static_cast<double>(pcm.size()) * to / from);
+    std::vector<float> out(n);
+    const double step = static_cast<double>(from) / to;
+    for (std::size_t i = 0; i < n; ++i) {
+        const double x = static_cast<double>(i) * step;
+        const auto j = static_cast<std::size_t>(x);
+        const auto frac = static_cast<float>(x - static_cast<double>(j));
+        const float a = pcm[std::min(j, pcm.size() - 1)];
+        const float b = pcm[std::min(j + 1, pcm.size() - 1)];
+        out[i] = a + (b - a) * frac;
+    }
+    return out;
+}
+
+AudioFile::AudioFile(std::vector<float> pcm16k, bool realTime) : pcm_(std::move(pcm16k)), realTime_(realTime) {
+    pcm_.resize(pcm_.size() + kCaptureRate * 4, 0.0f);  // trailing silence ends the last utterance
+}
+
+std::expected<std::unique_ptr<AudioFile>, std::string> AudioFile::Load(const std::filesystem::path& file) {
+    std::uint32_t rate = 0;
+    auto pcm = speaker::LoadMono(file, rate);
+    if (!pcm) return std::unexpected(pcm.error());
+    if (rate == 0) return std::unexpected(std::format("{}: unknown sample rate", file.string()));
+    spdlog::info("listening to {} ({:.1f} s at {} Hz)", file.string(), static_cast<double>(pcm->size()) / rate, rate);
+    return std::make_unique<AudioFile>(Resample(*pcm, rate, kCaptureRate), true);
+}
+
+std::vector<float> AudioFile::Read(std::chrono::milliseconds timeout) {
+    if (realTime_) std::this_thread::sleep_for(timeout);
+    const auto n = std::min(pcm_.size() - pos_, static_cast<std::size_t>(kCaptureRate * timeout.count() / 1000));
+    std::vector<float> out(pcm_.begin() + static_cast<std::ptrdiff_t>(pos_),
+                           pcm_.begin() + static_cast<std::ptrdiff_t>(pos_ + n));
+    pos_ += n;
+    return out;
+}
+
+// ---------------------------------------------------------------------------
 // Playback
 
 namespace speaker {
@@ -163,7 +204,8 @@ struct PlaybackState {
 };
 }  // namespace
 
-std::expected<void, std::string> Play(std::span<const float> mono, std::uint32_t sampleRate) {
+std::expected<void, std::string> Play(std::span<const float> mono, std::uint32_t sampleRate,
+                                      const std::atomic<bool>* cancel) {
     if (mono.empty()) return {};
     PlaybackState state;
     state.samples = mono;
@@ -183,12 +225,18 @@ std::expected<void, std::string> Play(std::span<const float> mono, std::uint32_t
         ma_device_uninit(&device);
         return std::unexpected(MaError("starting speaker", r));
     }
+    bool cancelled = false;
     {
         std::unique_lock lock{state.mutex};
-        state.finished.wait(lock, [&] { return state.done.load(); });
+        while (!state.finished.wait_for(lock, std::chrono::milliseconds{20}, [&] { return state.done.load(); })) {
+            if (cancel != nullptr && cancel->load()) {
+                cancelled = true;
+                break;
+            }
+        }
     }
     // Let the last device period drain before tearing the device down.
-    std::this_thread::sleep_for(std::chrono::milliseconds{120});
+    if (!cancelled) std::this_thread::sleep_for(std::chrono::milliseconds{120});
     ma_device_uninit(&device);
     return {};
 }
@@ -219,11 +267,11 @@ std::expected<std::vector<float>, std::string> LoadMono(const std::filesystem::p
     return pcm;
 }
 
-std::expected<void, std::string> PlayFile(const std::filesystem::path& wav) {
+std::expected<void, std::string> PlayFile(const std::filesystem::path& wav, const std::atomic<bool>* cancel) {
     std::uint32_t rate = 0;
     auto pcm = LoadMono(wav, rate);
     if (!pcm) return std::unexpected(pcm.error());
-    return Play(*pcm, rate);
+    return Play(*pcm, rate, cancel);
 }
 
 std::vector<float> Chime(std::initializer_list<float> hz, std::chrono::milliseconds each, std::uint32_t sampleRate) {

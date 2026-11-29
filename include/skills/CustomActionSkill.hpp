@@ -11,7 +11,7 @@
 
 namespace hc {
 
-/// One entry of ~/actions.json: spoken phrases mapped to a PowerShell command
+/// One entry of actions.json: spoken phrases mapped to a PowerShell command
 /// that the user wrote. See actions.example.json for the format.
 struct CustomAction {
     std::vector<std::string> phrases;  // may contain one "{text}" capture
@@ -29,7 +29,7 @@ std::optional<std::string> MatchPhrase(std::string_view phrase, std::string_view
 /// argv that runs a PowerShell command without a shell in between.
 std::vector<std::string> PowerShellCommand(std::string_view command, bool console);
 
-/// ~/actions.json (%USERPROFILE%\actions.json on Windows).
+/// actions.json in the repository root (see SettingsFile in Paths.hpp).
 std::filesystem::path DefaultActionsFile();
 
 /// Runs the user's own commands. They are arbitrary by design, which is why

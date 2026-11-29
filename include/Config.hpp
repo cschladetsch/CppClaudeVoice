@@ -69,7 +69,7 @@ struct Config {
     std::vector<std::string> wakeWords{"hey computer"};  // --wake-word, repeatable
     std::string location;            // weather: place name or "lat,lon"; "" = detect from IP
     Units units = Units::Auto;
-    std::optional<std::filesystem::path> actionsFile;  // default ~/actions.json
+    std::optional<std::filesystem::path> actionsFile;  // default <repo>/actions.json
     bool skills = true;                                // --no-skills turns them all off
     std::vector<std::string> onlySkills;               // --skills a,b: only these (empty = all)
     std::vector<std::string> disabledSkills;           // --disable-skills a,b
@@ -97,11 +97,14 @@ struct Config {
     std::string sttModel = "base.en";
     int threads = 0;                 // 0 = pick from hardware_concurrency
     float vadThreshold = 0.0f;       // 0 = adaptive noise floor
-    std::chrono::milliseconds silenceHangover{800};
+    std::chrono::milliseconds silenceHangover{800};   // ends a wake phrase ("hey computer")
+    std::chrono::milliseconds questionSilence{1500};  // ends a question: people pause mid-sentence
     std::chrono::seconds commandTimeout{8};
     std::chrono::seconds maxUtterance{20};
     bool followUp = false;           // keep listening without the wake word after a reply
+    bool bargeIn = true;             // "Hey Computer" while it talks interrupts it
     int captureDevice = -1;          // -1 = system default
+    std::optional<std::filesystem::path> listenFile;  // --listen-file: a recording instead of the mic
     bool listDevices = false;
 
     // Text to speech
@@ -125,7 +128,7 @@ std::string Usage();
 /// list; repeating it within args appends. Does not touch the environment.
 std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_view> args, Config base = {});
 
-/// ~/hey-computer.json (%USERPROFILE%\hey-computer.json on Windows).
+/// hey-computer.json in the repository root (see SettingsFile in Paths.hpp).
 std::filesystem::path DefaultConfigFile();
 
 /// Turns a JSON object of long options into arguments:
