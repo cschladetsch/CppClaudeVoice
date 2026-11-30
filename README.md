@@ -48,6 +48,7 @@ flowchart LR
 | [docs/architecture.md](docs/architecture.md) | How it works: echo cancellation, wake spotting, listener states, barge-in, request routing, the tidy-up model, speech, core types, the build, model storage |
 | [docs/web.md](docs/web.md) | The web page: `./web.ps1`, the live transcript, the HTTP API and how it's kept to this PC |
 | [docs/plugins.md](docs/plugins.md) | The C plugin ABI, with C and Rust examples |
+| [Resource use](#resource-use-and-running-all-the-time) | How much CPU and memory it takes, leaving it on, starting it at sign-in |
 
 ## Stack
 
@@ -256,6 +257,37 @@ install.ps1         bootstrap everything (see Install)
 b.ps1 bt.ps1 r.ps1  build / build + test / build + run
 web.ps1             build + run with the web page
 ```
+
+## Resource use and running all the time
+
+It's built to stay on. The figures below are rough, from a Windows PC
+running whisper on the CPU (no GPU found); check Task Manager for
+`hey-computer.exe` and `ollama.exe` to see yours.
+
+| Process | Memory | CPU |
+|---|---|---|
+| `hey-computer` | About 400 to 500 MB, mostly the two whisper models (`tiny.en` for the wake word, `base.en` for the question) | Near zero while the room is quiet: it only watches the microphone level. A second or two of work each time it hears speech, and some while it talks if barge-in is on |
+| Piper | A short-lived process for each sentence it speaks, gone when it finishes | Brief bursts while speaking |
+| Ollama with `deepseek-r1:8b` | About 5 to 6 GB while the model is loaded | Heavy while it answers, idle otherwise |
+
+Ollama holds the model in memory for 30 minutes after it was last used
+(the app sends `keep_alive: 30m` so follow-up questions don't wait for a
+reload), then frees it. The app also loads the model once when it starts,
+so expect the 5 to 6 GB for the first half hour after sign-in. A smaller
+`--refine-model` such as `qwen2.5:3b` adds its own few GB while it's
+loaded. With `--llm anthropic` and `--no-refine`, Ollama isn't used at all.
+
+To start it when you sign in to Windows:
+
+```powershell
+./install.ps1 -Only autostart -Autostart   # adds "Hey Computer" to your Startup folder, minimised
+./install.ps1 -RemoveAutostart             # undo
+```
+
+This starts at sign-in, not at boot before anyone logs on: it needs your
+microphone, speakers and desktop. On Linux it writes an autostart entry and
+on macOS a LaunchAgent. The Ollama installer normally starts Ollama at
+sign-in too; if yours doesn't, start it from the Start menu.
 
 ## Notes and limits
 
