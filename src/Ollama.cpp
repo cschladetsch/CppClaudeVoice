@@ -1,5 +1,7 @@
 #include "Ollama.hpp"
 
+#include "ChatHistory.hpp"
+
 #include "Http.hpp"
 
 #include <spdlog/spdlog.h>
@@ -15,6 +17,13 @@ using nlohmann::json;
 OllamaClient::OllamaClient(OllamaOptions options) : options_(std::move(options)) {}
 
 void OllamaClient::Reset() { history_ = json::array(); }
+
+void OllamaClient::Remember(std::string_view userText, std::string_view reply) {
+    if (userText.empty() || reply.empty()) return;
+    history_.push_back({{"role", "user"}, {"content", userText}});
+    history_.push_back({{"role", "assistant"}, {"content", reply}});
+    TrimHistory(history_, options_.maxTurns);
+}
 
 json OllamaClient::BuildRequest() const {
     json messages = json::array();
@@ -126,6 +135,7 @@ std::expected<ChatReply, std::string> OllamaClient::Ask(std::string_view userTex
 
     // Store only the answer: earlier reasoning would just eat context.
     history_.push_back({{"role", "assistant"}, {"content", reply->text}});
+    TrimHistory(history_, options_.maxTurns);
     if (reply->text.empty()) reply->text = "I don't have anything to add.";
     spdlog::debug("DeepSeek ({}, {}): {}", reply->model, reply->stopReason, reply->text);
     return reply;

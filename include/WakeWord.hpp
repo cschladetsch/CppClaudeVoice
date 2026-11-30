@@ -84,4 +84,14 @@ bool IsResetCommand(std::string_view text);
 /// go back to sleep without a reply.
 bool IsStopCommand(std::string_view text);
 
+/// "thanks", "cheers", "that's it", "bye": said into the follow-up window
+/// after a reply, it means they are done, not a new question. Also the
+/// lone "you" whisper hears in near-silence.
+bool IsDismissal(std::string_view text);
+
+/// Reads as carrying on from the last answer ("and tomorrow?", "why?",
+/// "what about Paris?", "tell me more"), so it should keep its own words
+/// rather than be tidied up out of context.
+bool LooksLikeFollowUp(std::string_view text);
+
 }  // namespace hc

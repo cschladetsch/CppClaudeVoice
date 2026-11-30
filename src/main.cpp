@@ -49,6 +49,7 @@ std::expected<std::unique_ptr<hc::ChatBackend>, std::string> MakeBackend(hc::Con
             .maxTokens = config.maxTokens,
             .systemPrompt = config.systemPrompt,
             .serverFallbacks = config.serverFallbacks,
+            .maxTurns = config.historyTurns,
         });
     }
 
@@ -58,6 +59,7 @@ std::expected<std::unique_ptr<hc::ChatBackend>, std::string> MakeBackend(hc::Con
         .systemPrompt = config.systemPrompt,
         .numCtx = config.ollamaContext,
         .think = config.think,
+        .maxTurns = config.historyTurns,
     });
     // Ollama owns the weights; the shared store is only consulted for
     // information, exactly as CppLocalLlmCodeAssist does.

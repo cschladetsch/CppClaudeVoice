@@ -46,6 +46,29 @@ TEST(Config, Errors) {
     EXPECT_FALSE(Parse({"--effort", "extreme"}));
     EXPECT_FALSE(Parse({"--silence-ms", "0"}));
     EXPECT_FALSE(Parse({"--follow-up=yes"}));
+    EXPECT_FALSE(Parse({"--follow-up-seconds", "0"}));
+    EXPECT_FALSE(Parse({"--history-turns", "lots"}));
+}
+
+TEST(Config, ConversationOptions) {
+    auto d = Parse({});
+    ASSERT_TRUE(d) << d.error();
+    EXPECT_TRUE(d->followUp);  // conversations carry on without the wake word by default
+    EXPECT_EQ(d->followUpTimeout.count(), 10);
+    EXPECT_EQ(d->historyTurns, 20u);
+    auto c = Parse({"--no-follow-up", "--follow-up-seconds", "15", "--history-turns=0"});
+    ASSERT_TRUE(c) << c.error();
+    EXPECT_FALSE(c->followUp);
+    EXPECT_EQ(c->followUpTimeout.count(), 15);
+    EXPECT_EQ(c->historyTurns, 0u);
+
+    auto fileArgs = hc::ConfigFileArgs(R"({"follow-up": false, "history-turns": 6})");
+    ASSERT_TRUE(fileArgs) << fileArgs.error();
+    const std::vector<std::string_view> views(fileArgs->begin(), fileArgs->end());
+    auto f = hc::ParseCommandLine(views);
+    ASSERT_TRUE(f) << f.error();
+    EXPECT_FALSE(f->followUp);
+    EXPECT_EQ(f->historyTurns, 6u);
 }
 
 TEST(Config, HelpAndPaths) {

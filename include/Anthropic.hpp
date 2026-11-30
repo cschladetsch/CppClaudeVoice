@@ -21,6 +21,7 @@ struct AnthropicOptions {
     std::chrono::seconds timeout{180};
     std::string baseUrl = "https://api.anthropic.com";
     int maxRetries = 3;
+    std::size_t maxTurns = 20;  // exchanges kept in the conversation (0 = all)
 };
 
 using AnthropicReply = ChatReply;  // model differs from the request after a fallback
@@ -33,6 +34,7 @@ public:
     explicit AnthropicClient(AnthropicOptions options);
 
     std::expected<ChatReply, std::string> Ask(std::string_view userText) override;
+    void Remember(std::string_view userText, std::string_view reply) override;
     void Reset() override;
     [[nodiscard]] std::size_t Turns() const override { return history_.size() / 2; }
     [[nodiscard]] std::string Name() const override { return "Anthropic"; }

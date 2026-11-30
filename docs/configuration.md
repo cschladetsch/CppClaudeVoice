@@ -66,7 +66,8 @@ a `hey-computer.json` key.
 | `llm` | `deepseek` | `deepseek` (local, Ollama) or `anthropic` (needs `ANTHROPIC_API_KEY`) |
 | `persona` | `default` | `adult`: frank, uncensored, swearing allowed, for adults who opt in |
 | `system`, `system-file` | | Replace the system prompt entirely |
-| `conversation-timeout` | `10` | Idle minutes before history is cleared |
+| `conversation-timeout` | `10` | Idle minutes before the conversation starts afresh |
+| `history-turns` | `20` | Earlier exchanges (skill answers included) sent with each question; `0` = all |
 | `ollama-model` | `deepseek-r1:8b` | Any pulled Ollama model |
 | `ollama-url` | `http://127.0.0.1:11434` | Ollama on another machine |
 | `ollama-ctx` | `8192` | Context window in tokens |
@@ -86,7 +87,8 @@ a `hey-computer.json` key.
 | `silence-ms` | `800` | Silence that ends the wake phrase |
 | `question-silence-ms` | `1500` | Silence that ends a question (raise it if you get cut off) |
 | `command-timeout` | `8` | Seconds to wait for a question after a bare wake word |
-| `follow-up` | off | After a reply, take one more question without the wake word |
+| `follow-up` / `no-follow-up` | on | After a reply, keep listening without the wake word ("and tomorrow?"); "thanks" or silence ends it |
+| `follow-up-seconds` | `10` | How long it keeps listening after a reply |
 | `barge-in` / `no-barge-in` | on | "Computer, stop" while it talks |
 | `echo-cancel` / `no-echo-cancel` | on (Windows) | Cancel what the PC plays out of the microphone |
 | `device`, `list-devices` | default mic | Pick a microphone (turns echo cancellation off) |

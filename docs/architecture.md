@@ -126,8 +126,19 @@ stateDiagram-v2
     Answering --> Idle: reply spoken, or "Computer, stop"
     Answering --> Continue: "Computer" + new question while speaking
     Answering --> AwaitQuestion: bare "Computer" while speaking
-    Answering --> AwaitQuestion: reply spoken and --follow-up
+    Answering --> AwaitQuestion: reply spoken (follow-up window)
+    AwaitQuestion --> Idle: "thanks", or --follow-up-seconds of quiet
 ```
+
+After a reply it keeps listening for `--follow-up-seconds` (10) without the
+wake word, and every answer in that window extends it, so a conversation
+just carries on. All questions, spoken, typed or from the web page, belong
+to one conversation: the LLM is sent the last `--history-turns` (20)
+exchanges, skill answers included ("what's the weather?" then "should I take
+an umbrella?" reaches the LLM with the forecast), until "new conversation"
+or `--conversation-timeout` minutes of quiet. A short follow-up such as
+"why?" or "and what about Paris?" skips the tidy-up model, which would only
+be guessing without the context.
 
 The wake phrase ends after a short silence so the "Yes?" comes quickly; a
 question ends only after a longer one, so you can stop to think

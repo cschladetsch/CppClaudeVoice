@@ -20,6 +20,7 @@ struct OllamaOptions {
     /// Ask Ollama not to produce a reasoning trace: a voice reply should
     /// start quickly, and deepseek-r1 otherwise thinks for a long time.
     bool think = false;
+    std::size_t maxTurns = 20;  // exchanges kept in the conversation (0 = all)
     std::chrono::seconds timeout{300};  // first request also loads the model
 };
 
@@ -35,6 +36,7 @@ public:
     explicit OllamaClient(OllamaOptions options);
 
     std::expected<ChatReply, std::string> Ask(std::string_view userText) override;
+    void Remember(std::string_view userText, std::string_view reply) override;
     void Reset() override;
     [[nodiscard]] std::size_t Turns() const override { return history_.size() / 2; }
     [[nodiscard]] std::string Name() const override { return "DeepSeek"; }

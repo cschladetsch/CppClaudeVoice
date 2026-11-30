@@ -28,7 +28,10 @@ Language model
   --persona NAME          default|adult (frank, uncensored, swearing allowed; for opted-in adults)
   --system TEXT           Replace the system prompt entirely (beats --persona)
   --system-file FILE      Read the system prompt from a text file
-  --conversation-timeout M  Minutes of silence before history is cleared (default 10)
+  --conversation-timeout M  Minutes of silence before the conversation starts afresh
+                          (default 10; "new conversation" does it at once)
+  --history-turns N       Earlier exchanges sent with each question, so follow-ups keep
+                          their context (default 20; 0 = the whole conversation)
 
 DeepSeek (local, via Ollama - the same server CppLocalLlmCodeAssist uses)
   --ollama-model TAG      Ollama model (default deepseek-r1:8b; run 'ollama pull' first)
@@ -81,7 +84,10 @@ Speech recognition (whisper.cpp)
   --question-silence-ms N Silence that ends a question, so you can pause mid-sentence
                           (default 1500)
   --command-timeout S     Seconds to wait for a question after a bare wake word (default 8)
-  --follow-up             After a reply, accept one more question without the wake word
+  --no-follow-up          Need the wake word for every question. Normally, after a reply it
+                          keeps listening, so you can just carry on ("and tomorrow?");
+                          "thanks" or silence ends that
+  --follow-up-seconds S   How long it keeps listening after a reply (default 10)
   --no-refine             Act on exactly what whisper heard. Normally a local model tidies it
                           first (mishearings, "um"s, loose commands) when no skill understands it
   --refine-model NAME     Ollama model for that (default: the --ollama-model; a small one such
@@ -299,6 +305,8 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
              return {};
          }},
         {"--command-timeout", count(cfg.commandTimeout, "--command-timeout")},
+        {"--follow-up-seconds", count(cfg.followUpTimeout, "--follow-up-seconds")},
+        {"--history-turns", number(cfg.historyTurns, "--history-turns")},
         {"--device", number(cfg.captureDevice, "--device")},
         {"--tts",
          [&](std::string_view v) -> std::expected<void, std::string> {
@@ -360,6 +368,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     bool noBargeIn = false;
     bool noEchoCancel = false;
     bool noRefine = false;
+    bool noFollowUp = false;
     const std::map<std::string_view, bool*> flags{
         {"--no-fallbacks", nullptr},  // handled below (inverted)
         {"--no-skills", &noSkills},
@@ -370,7 +379,8 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--no-echo-cancel", &noEchoCancel},
         {"--no-refine", &noRefine},
         {"--echo-test", &cfg.echoTest},
-        {"--follow-up", &cfg.followUp},
+        {"--follow-up", &cfg.followUp},  // the default; kept so old configs still parse
+        {"--no-follow-up", &noFollowUp},
         {"--think", &cfg.think},
         {"--list-devices", &cfg.listDevices},
         {"--download-only", &cfg.downloadOnly},
@@ -415,6 +425,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     if (noBargeIn) cfg.bargeIn = false;
     if (noEchoCancel) cfg.echoCancel = false;
     if (noRefine) cfg.refine = false;
+    if (noFollowUp) cfg.followUp = false;
     if (cfg.webOnly) cfg.serve = true;
     if (cfg.webPort <= 0 || cfg.webPort > 65535) return std::unexpected("--web-port must be 1 to 65535");
     if (cfg.imageSteps < 1 || cfg.imageSteps > 150) return std::unexpected("--image-steps must be 1 to 150");
@@ -482,7 +493,7 @@ std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_
         const std::string flag = "--" + key;
         if (value.is_boolean()) {
             // Options that default on are turned off with --no-<key>; the rest default off.
-            const bool defaultsOn = key == "chime" || key == "skills" || key == "fallbacks" || key == "open-image" || key == "barge-in" || key == "echo-cancel" || key == "refine";
+            const bool defaultsOn = key == "chime" || key == "skills" || key == "fallbacks" || key == "open-image" || key == "barge-in" || key == "echo-cancel" || key == "refine" || key == "follow-up";
             if (value.get<bool>()) {
                 if (!defaultsOn) out.push_back(flag);
             } else if (defaultsOn) {

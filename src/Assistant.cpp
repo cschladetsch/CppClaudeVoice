@@ -157,7 +157,7 @@ void Assistant::Run(const std::atomic<bool>& stop) {
         }
         if (Now() > deadline_ && !segmenter_.InSpeech()) {
             if (state_ == State::AwaitQuestion) {
-                spdlog::info("no question heard, going back to sleep");
+                spdlog::info(followUpWindow_ ? "no follow-up, going back to sleep" : "no question heard, going back to sleep");
                 if (config_.chime) Cue({660.0f, 440.0f});
                 Resume(false);
             } else if (state_ == State::Continue) {
@@ -213,10 +213,16 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
 
     if (state_ == State::AwaitQuestion) {
         const std::string question = Question(pcm);
-        spdlog::debug("question ({:.1f}s): '{}'", seconds, question);
+        spdlog::debug("{} ({:.1f}s): '{}'", followUpWindow_ ? "follow-up" : "question", seconds, question);
         if (question.empty()) {
             // Noise, or they said the wake phrase again: keep waiting.
-            deadline_ = Now() + config_.commandTimeout;
+            deadline_ = Now() + (followUpWindow_ ? config_.followUpTimeout : config_.commandTimeout);
+            return;
+        }
+        if (followUpWindow_ && IsDismissal(question)) {
+            spdlog::info("'{}': done for now", question);
+            if (config_.chime) Cue({660.0f, 440.0f});
+            Resume(false);
             return;
         }
         Answer(question);
@@ -275,60 +281,79 @@ Assistant::Response Assistant::Respond(const std::string& question) {
 
     if (IsStopCommand(question)) return {.kind = Kind::Stop};  // "Computer, stop" (usually after interrupting it)
     if (IsResetCommand(question)) {
-        llm_.Reset();
+        ResetConversation();
         return {.kind = Kind::Reset, .text = "Okay, starting a new conversation."};
     }
+    const auto now = Now();
+    if (lastExchange_ && now - *lastExchange_ > config_.conversationTimeout) {
+        spdlog::info("conversation idle for over {} minutes, starting fresh", config_.conversationTimeout.count());
+        ResetConversation();
+    }
+    const bool conversing = lastExchange_.has_value();
+
     auto trySkills = [&](const std::string& request) -> std::optional<std::string> {
         if (!config_.skills) return std::nullopt;
         if (auto routine = RunRoutine(request)) return routine;
         auto said = skills_.Handle(request);
         if (!said) return std::nullopt;
         lastSkillRequest_ = request;
-        lastSkillAt_ = Clock::now();
+        lastSkillAt_ = now;
         return said;
     };
-    if (auto said = trySkills(question)) return {.kind = Kind::Skill, .text = std::move(*said)};
+    auto skillReply = [&](const std::string& request, std::string said, std::string understood) {
+        Exchanged(request, said, false);
+        return Response{.kind = Kind::Skill, .text = std::move(said), .understoodAs = std::move(understood)};
+    };
+    if (auto said = trySkills(question)) return skillReply(question, std::move(*said), {});
 
     // "and tomorrow?" right after a skill answered: ask that skill again with the change.
-    if (config_.skills && !lastSkillRequest_.empty() && Clock::now() - lastSkillAt_ < kFollowUpWindow) {
+    if (config_.skills && !lastSkillRequest_.empty() && now - lastSkillAt_ < kFollowUpWindow) {
         if (auto merged = MergeFollowUp(lastSkillRequest_, question)) {
             if (auto said = skills_.Handle(*merged)) {
                 lastSkillRequest_ = *merged;
-                lastSkillAt_ = Clock::now();
-                return {.kind = Kind::Skill, .text = std::move(*said), .understoodAs = *merged};
+                lastSkillAt_ = now;
+                return skillReply(*merged, std::move(*said), *merged);
             }
         }
     }
 
-    // No skill understood it as heard: tidy it up and try again.
+    // No skill understood it as heard: tidy it up and try again. Not "why?"
+    // or "and what about Paris?" mid-conversation, though: out of context the
+    // tidy-up model can only guess, and the LLM has the context.
     std::string request = question;
     std::string understood;
-    if (refine_) {
+    if (refine_ && !(conversing && LooksLikeFollowUp(question))) {
         if (auto tidy = refine_(question)) {
             request = std::move(*tidy);
             understood = request;
             if (IsStopCommand(request)) return {.kind = Kind::Stop, .understoodAs = understood};
             if (IsResetCommand(request)) {
-                llm_.Reset();
+                ResetConversation();
                 return {.kind = Kind::Reset, .text = "Okay, starting a new conversation.", .understoodAs = understood};
             }
-            if (auto said = trySkills(request)) {
-                return {.kind = Kind::Skill, .text = std::move(*said), .understoodAs = understood};
-            }
+            if (auto said = trySkills(request)) return skillReply(request, std::move(*said), understood);
         }
-    }
-    if (lastExchange_ != Clock::time_point{} && Clock::now() - lastExchange_ > config_.conversationTimeout) {
-        spdlog::info("conversation idle for over {} minutes, starting fresh", config_.conversationTimeout.count());
-        llm_.Reset();
     }
 
     auto reply = llm_.Ask(request);
-    lastExchange_ = Clock::now();
     if (!reply) {
         spdlog::error("{}", reply.error());
         return {.kind = Kind::Error, .text = std::format("Sorry, I couldn't reach {}.", llm_.Name()), .understoodAs = understood};
     }
+    Exchanged(request, reply->text, true);
     return {.kind = Kind::Llm, .text = std::move(reply->text), .understoodAs = understood};
+}
+
+void Assistant::Exchanged(const std::string& request, std::string_view reply, bool byLlm) {
+    lastExchange_ = Now();
+    if (!byLlm) llm_.Remember(request, DisplayText(reply));
+    spdlog::debug("conversation: {} exchanges", llm_.Turns());
+}
+
+void Assistant::ResetConversation() {
+    llm_.Reset();
+    lastSkillRequest_.clear();
+    lastExchange_.reset();
 }
 
 std::string Assistant::Speaker(const Response& r) const {
@@ -402,8 +427,7 @@ void Assistant::StopSpeaking() { speech_.Interrupt(); }
 
 void Assistant::NewConversation() {
     std::scoped_lock lock{answerMutex_};
-    llm_.Reset();
-    lastSkillRequest_.clear();
+    ResetConversation();
 }
 
 void Assistant::SetEventSink(EventFn sink) {
@@ -509,8 +533,11 @@ void Assistant::Resume(bool followUp) {
     ears_->mic.Flush();
     segmenter_.Reset();
     if (followUp) {
+        // Carry on without the wake word: "and tomorrow?".
         Enter(State::AwaitQuestion);
-        deadline_ = Now() + config_.commandTimeout;
+        followUpWindow_ = true;
+        deadline_ = Now() + config_.followUpTimeout;
+        std::cout << "[still listening...]\n" << std::flush;
         if (config_.chime) Cue({440.0f, 660.0f});
     } else {
         Enter(State::Idle);
@@ -537,6 +564,7 @@ void Assistant::OnBargeIn() {
 
 void Assistant::Enter(State state) {
     state_ = state;
+    followUpWindow_ = false;  // Resume sets it again for the window after a reply
     segmenter_.SetHangover(state == State::Idle ? config_.silenceHangover : config_.questionSilence);
 }
 

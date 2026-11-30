@@ -52,6 +52,7 @@ struct Config {
     std::optional<std::string> customPrompt;  // --system TEXT / --system-file FILE (beats --persona)
     std::string systemPrompt{kDefaultSystemPrompt};  // resolved from the two above
     std::chrono::minutes conversationTimeout{10};
+    std::size_t historyTurns = 20;  // exchanges the LLM is sent with each question (0 = all)
 
     // DeepSeek via a local Ollama server (as in CppLocalLlmCodeAssist)
     std::string ollamaUrl = "http://127.0.0.1:11434";
@@ -106,7 +107,8 @@ struct Config {
     std::chrono::milliseconds questionSilence{1500};  // ends a question: people pause mid-sentence
     std::chrono::seconds commandTimeout{8};
     std::chrono::seconds maxUtterance{20};
-    bool followUp = false;           // keep listening without the wake word after a reply
+    bool followUp = true;            // keep listening without the wake word after a reply
+    std::chrono::seconds followUpTimeout{10};  // how long that window stays open
     bool bargeIn = true;             // "Computer" while it talks interrupts it
     bool echoCancel = true;          // Windows: cancel the PC's own speaker output from the mic
     bool echoTest = false;           // --echo-test: measure it, then exit
@@ -155,7 +157,7 @@ std::filesystem::path DefaultConfigFile();
 
 /// Turns a JSON object of long options into arguments:
 /// {"wake-word": ["hey computer", "ok jarvis"], "location": "Sydney", "follow-up": true, "chime": false}
-/// -> --wake-word "hey computer" --wake-word "ok jarvis" --location Sydney --follow-up --no-chime
+/// -> --wake-word "hey computer" --wake-word "ok jarvis" --location Sydney --no-follow-up --no-chime
 std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_view json);
 
 /// A skill setting ("spotify.client-id"), or fallback when unset.

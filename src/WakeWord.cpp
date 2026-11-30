@@ -319,4 +319,24 @@ bool IsStopCommand(std::string_view text) {
     return std::ranges::find(kPhrases, words) != kPhrases.end();
 }
 
+bool IsDismissal(std::string_view text) {
+    std::string words = CommandWords(text);
+    if (words.ends_with(" computer")) words.erase(words.size() - 9);
+    static constexpr std::array<std::string_view, 17> kPhrases{
+        "thanks", "thank you", "thank you very much", "thanks a lot", "cheers", "no thanks", "no thank you",
+        "that's it", "that's great", "great", "perfect", "lovely", "bye", "goodbye", "see you", "you", "ta"};
+    return std::ranges::find(kPhrases, words) != kPhrases.end();
+}
+
+bool LooksLikeFollowUp(std::string_view text) {
+    const std::string words = CommandWords(text);
+    static constexpr std::array<std::string_view, 12> kLeads{
+        "and ", "what about ", "how about ", "but ", "so ", "then ", "why ", "what else", "tell me more",
+        "go on", "are you sure", "what do you mean"};
+    for (std::string_view whole : {"and", "why", "how", "more", "really", "why not", "how come"}) {
+        if (words == whole) return true;
+    }
+    return std::ranges::any_of(kLeads, [&](std::string_view l) { return words.starts_with(l); });
+}
+
 }  // namespace hc

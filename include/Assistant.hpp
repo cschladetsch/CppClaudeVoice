@@ -35,6 +35,13 @@ namespace hc {
 /// The wake phrase is cut at the short --silence-ms so "Yes?" comes quickly;
 /// a question is only over after the longer --question-silence-ms, so a pause
 /// to think doesn't cut it off.
+///
+/// After a reply it keeps listening for --follow-up-seconds (AwaitQuestion
+/// again, no wake word needed), so a conversation carries on: "and
+/// tomorrow?", "why?". "Thanks" or silence ends the window. Every question,
+/// spoken, typed or from the web page, joins one conversation: the LLM is
+/// sent the recent exchanges (skill answers included) until "new
+/// conversation" or --conversation-timeout minutes of quiet.
 class Assistant {
 public:
     using Clock = std::chrono::steady_clock;
@@ -104,6 +111,11 @@ private:
 
     void OnUtterance(std::span<const float> pcm);
     void Answer(const std::string& question);
+    /// Forgets the conversation (the LLM's history and the last skill request).
+    void ResetConversation();
+    /// Notes an answered exchange: the LLM is told about skill answers so a
+    /// later question can refer to them. Call with answerMutex_ held.
+    void Exchanged(const std::string& request, std::string_view reply, bool byLlm);
     /// Prints a response to the console and emits its events.
     void Report(const Response& r);
     void Emit(Event event) const;
@@ -137,7 +149,8 @@ private:
 
     State state_ = State::Idle;
     Clock::time_point deadline_{};
-    Clock::time_point lastExchange_{};
+    std::optional<Clock::time_point> lastExchange_;  // the conversation's last answer
+    bool followUpWindow_ = false;  // AwaitQuestion after a reply rather than after the wake word
     std::vector<float> pending_;   // Continue: the speech so far (wake phrase + question)
     std::string pendingQuestion_;  // and what it was heard as
     std::optional<BargeInListener::Heard> bargedIn_;  // set when the last Say was interrupted

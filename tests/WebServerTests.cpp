@@ -23,6 +23,7 @@ public:
         asked.emplace_back(text);
         return hc::ChatReply{.text = "The answer is **42**.", .stopReason = "end", .model = "fake"};
     }
+    void Remember(std::string_view, std::string_view) override {}
     void Reset() override { ++resets; }
     [[nodiscard]] std::size_t Turns() const override { return asked.size(); }
     [[nodiscard]] std::string Name() const override { return "Fake"; }

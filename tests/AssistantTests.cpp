@@ -84,16 +84,28 @@ private:
     const Script& script_;
 };
 
+/// Records the conversation as the LLM would be sent it.
 class FakeLlm final : public hc::ChatBackend {
 public:
     std::expected<hc::ChatReply, std::string> Ask(std::string_view text) override {
         asked.emplace_back(text);
+        history.emplace_back(text);
+        history.emplace_back("Okay.");
         return hc::ChatReply{.text = "Okay.", .stopReason = "end", .model = "fake"};
     }
-    void Reset() override {}
-    [[nodiscard]] std::size_t Turns() const override { return asked.size(); }
+    void Remember(std::string_view text, std::string_view reply) override {
+        history.emplace_back(text);
+        history.emplace_back(reply);
+    }
+    void Reset() override {
+        history.clear();
+        ++resets;
+    }
+    [[nodiscard]] std::size_t Turns() const override { return history.size() / 2; }
     [[nodiscard]] std::string Name() const override { return "Fake"; }
     std::vector<std::string> asked;
+    std::vector<std::string> history;  // user, reply, user, reply, ...
+    int resets = 0;
 };
 
 /// Silently "talks" for 4 s of script time per sentence, or until interrupted.
@@ -196,6 +208,7 @@ TEST(Listening, QuestionSilenceIsConfigurable) {
 
 TEST(Listening, LongPauseEndsTheQuestion) {
     Rig r;
+    r.config.followUp = false;  // else the chatter is a follow-up question
     r.script.Say("hey computer what time is it", milliseconds{1800}).Pause(milliseconds{2500});
     r.script.Say("unrelated chatter", milliseconds{900}).Pause(milliseconds{3000});
     EXPECT_EQ(r.Run(), std::vector<std::string>{"what time is it"});
@@ -406,6 +419,132 @@ TEST(Routines, GoodMorningRunsEachStep) {
     r.script.Say("hey computer good morning", milliseconds{1500}).Pause(milliseconds{3000});
     EXPECT_TRUE(r.Run().empty());
     EXPECT_EQ(asked, (std::vector<std::string>{"what's the weather", "what's the weather tomorrow"}));
+}
+
+// --- conversations ------------------------------------------------------------
+// Barge-in off: its listener reads the scripted mic faster than real time,
+// which would swallow the follow-ups spoken after the reply.
+
+TEST(Conversation, FollowUpNeedsNoWakeWord) {
+    Rig r;
+    r.config.bargeIn = false;
+    r.script.Say("hey computer who wrote hamlet", milliseconds{1800}).Pause(milliseconds{5000});
+    r.script.Say("and when was he born", milliseconds{1500}).Pause(milliseconds{5000});
+    r.script.Say("why is it famous", milliseconds{1500}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), (std::vector<std::string>{"who wrote hamlet", "and when was he born", "why is it famous"}));
+    EXPECT_EQ(r.llm.history.size(), 6u);  // one conversation: each question went with the ones before it
+    EXPECT_EQ(r.llm.resets, 0);
+}
+
+TEST(Conversation, FollowUpWindowCloses) {
+    Rig r;
+    r.config.bargeIn = false;
+    r.config.followUpTimeout = std::chrono::seconds{2};
+    r.script.Say("hey computer who wrote hamlet", milliseconds{1800}).Pause(milliseconds{9000});
+    r.script.Say("unrelated chatter", milliseconds{900}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"who wrote hamlet"});
+}
+
+TEST(Conversation, ThanksEndsTheFollowUpWindow) {
+    Rig r;
+    r.config.bargeIn = false;
+    r.script.Say("hey computer who wrote hamlet", milliseconds{1800}).Pause(milliseconds{5000});
+    r.script.Say("thanks", milliseconds{600}).Pause(milliseconds{5000});
+    r.script.Say("unrelated chatter", milliseconds{900}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"who wrote hamlet"});
+}
+
+TEST(Conversation, CanBeTurnedOff) {
+    Rig r;
+    r.config.bargeIn = false;
+    r.config.followUp = false;
+    r.script.Say("hey computer who wrote hamlet", milliseconds{1800}).Pause(milliseconds{5000});
+    r.script.Say("and when was he born", milliseconds{1500}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"who wrote hamlet"});
+}
+
+TEST(Conversation, WakeWordAgainStillContinuesIt) {
+    Rig r;
+    r.config.bargeIn = false;
+    r.config.followUp = false;
+    r.script.Say("hey computer who wrote hamlet", milliseconds{1800}).Pause(milliseconds{3000});
+    r.script.Say("hey computer and when was he born", milliseconds{1800}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), (std::vector<std::string>{"who wrote hamlet", "and when was he born"}));
+    EXPECT_EQ(r.llm.history.size(), 4u);
+}
+
+TEST(Conversation, SkillAnswersAreRemembered) {
+    Rig r;
+    r.config.bargeIn = false;
+    r.config.skills = true;
+    std::vector<std::string> asked;
+    r.skills.Add(std::make_unique<WeatherEcho>(&asked), 10);
+    r.script.Say("hey computer what's the weather in melbourne", milliseconds{2000}).Pause(milliseconds{5000});
+    r.script.Say("should i take an umbrella", milliseconds{1500}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"should i take an umbrella"});
+    EXPECT_EQ(r.llm.history,
+              (std::vector<std::string>{"what's the weather in melbourne", "Sunny.", "should i take an umbrella", "Okay."}));
+}
+
+TEST(Conversation, FollowUpsAreNotTidiedOutOfContext) {
+    Rig r;
+    r.config.bargeIn = false;
+    int refined = 0;
+    r.refine = [&](std::string_view) -> std::optional<std::string> {
+        ++refined;
+        return std::nullopt;
+    };
+    r.script.Say("hey computer who wrote hamlet", milliseconds{1800}).Pause(milliseconds{5000});
+    r.script.Say("why", milliseconds{600}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), (std::vector<std::string>{"who wrote hamlet", "why"}));
+    EXPECT_EQ(refined, 1);  // only the first question
+}
+
+TEST(Conversation, TimesOutAfterAQuietSpell) {
+    Rig r;
+    r.config.bargeIn = false;
+    r.config.followUp = false;
+    r.config.conversationTimeout = std::chrono::minutes{1};
+    r.script.Say("hey computer who wrote hamlet", milliseconds{1800}).Pause(std::chrono::minutes{2});
+    r.script.Say("hey computer and when was he born", milliseconds{1800}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), (std::vector<std::string>{"who wrote hamlet", "and when was he born"}));
+    EXPECT_EQ(r.llm.resets, 1);
+    EXPECT_EQ(r.llm.history.size(), 2u);  // only the second exchange
+}
+
+TEST(Conversation, NewConversationForgetsIt) {
+    Rig r;
+    r.config.bargeIn = false;
+    r.script.Say("hey computer who wrote hamlet", milliseconds{1800}).Pause(milliseconds{5000});
+    r.script.Say("new conversation", milliseconds{1200}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"who wrote hamlet"});
+    EXPECT_EQ(r.llm.resets, 1);
+    EXPECT_TRUE(r.llm.history.empty());
+}
+
+TEST(Conversation, TextModeAndWebShareOneConversation) {
+    Rig r;
+    r.config.bargeIn = false;
+    hc::Assistant assistant{r.config, r.llm, r.skills, r.speech, std::nullopt};
+    assistant.Ask("computer who wrote hamlet", false);
+    assistant.Ask("and when was he born", false);
+    EXPECT_EQ(r.llm.history.size(), 4u);
+    assistant.NewConversation();
+    EXPECT_TRUE(r.llm.history.empty());
+}
+
+TEST(Conversation, Phrases) {
+    EXPECT_TRUE(hc::IsDismissal("Thank you."));
+    EXPECT_TRUE(hc::IsDismissal("thanks computer"));
+    EXPECT_TRUE(hc::IsDismissal("Cheers!"));
+    EXPECT_FALSE(hc::IsDismissal("thanks, and what about tomorrow?"));
+    EXPECT_FALSE(hc::IsDismissal("what's the weather"));
+    EXPECT_TRUE(hc::LooksLikeFollowUp("And tomorrow?"));
+    EXPECT_TRUE(hc::LooksLikeFollowUp("Why?"));
+    EXPECT_TRUE(hc::LooksLikeFollowUp("what about Paris"));
+    EXPECT_TRUE(hc::LooksLikeFollowUp("Tell me more."));
+    EXPECT_FALSE(hc::LooksLikeFollowUp("what's the weather"));
+    EXPECT_FALSE(hc::LooksLikeFollowUp("morning briefing"));
 }
 
 }  // namespace

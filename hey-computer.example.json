@@ -20,7 +20,7 @@
   "disable-skills": [],
   "llm": "deepseek",
   "ollama-model": "deepseek-r1:8b",
-  "follow-up": false,
+  "follow-up": true,
   "image-backend": "auto",
   "image-url": "http://127.0.0.1:7860",
   "open-image": true,

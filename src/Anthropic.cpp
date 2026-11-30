@@ -1,5 +1,7 @@
 #include "Anthropic.hpp"
 
+#include "ChatHistory.hpp"
+
 #include "Http.hpp"
 
 #include <spdlog/spdlog.h>
@@ -16,6 +18,13 @@ using nlohmann::json;
 AnthropicClient::AnthropicClient(AnthropicOptions options) : options_(std::move(options)) {}
 
 void AnthropicClient::Reset() { history_ = json::array(); }
+
+void AnthropicClient::Remember(std::string_view userText, std::string_view reply) {
+    if (userText.empty() || reply.empty()) return;
+    history_.push_back({{"role", "user"}, {"content", userText}});
+    history_.push_back({{"role", "assistant"}, {"content", reply}});
+    TrimHistory(history_, options_.maxTurns);
+}
 
 bool AnthropicClient::SupportsServerFallbacks(std::string_view model) {
     static constexpr std::array<std::string_view, 5> kModels{"anthropic-opus-5-5", "anthropic-opus-5", "anthropic-sonnet-5-5",
@@ -111,6 +120,7 @@ std::expected<AnthropicReply, std::string> AnthropicClient::Ask(std::string_view
 
     // Echo the content back verbatim: thinking and fallback blocks must be preserved.
     history_.push_back({{"role", "assistant"}, {"content", parsed["content"]}});
+    TrimHistory(history_, options_.maxTurns);
     if (reply->text.empty()) reply->text = "I don't have anything to add.";
     spdlog::debug("Anthropic ({}, stop={}): {}", reply->model, reply->stopReason, reply->text);
     return reply;

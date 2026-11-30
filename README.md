@@ -167,8 +167,11 @@ bin/hey-computer --llm anthropic
 
 Then: *"Computer, what's the tallest mountain in Africa?"* in one breath, or
 *"Computer"*, wait for the chime, and ask. Interrupt a reply with
-*"Computer, stop"* or a new question. Say *"new conversation"* to clear the
-LLM's history; it also clears after 10 idle minutes.
+*"Computer, stop"* or a new question. After a reply it keeps listening for
+10 seconds, so just carry on (*"and when was he born?"*, *"why?"*) without
+the wake word; *"thanks"* or silence ends it. Spoken, typed and web-page
+questions all share one conversation. Say *"new conversation"* to clear it;
+it also clears after 10 idle minutes.
 
 Your settings are in `hey-computer.json` in the repo root (`install.ps1`
 makes it from [`hey-computer.example.json`](hey-computer.example.json)). It's gitignored, as is `actions.json`,

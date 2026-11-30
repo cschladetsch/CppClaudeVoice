@@ -1,4 +1,7 @@
 #include "Ollama.hpp"
+#include "ChatHistory.hpp"
+
+#include <format>
 
 #include <gtest/gtest.h>
 
@@ -89,4 +92,43 @@ TEST(OllamaClient, IsAChatBackend) {
     hc::OllamaClient client{Options()};
     hc::ChatBackend& backend = client;
     EXPECT_EQ(backend.Name(), "DeepSeek");
+}
+
+TEST(OllamaClient, RemembersSkillAnswers) {
+    hc::OllamaClient client{Options()};
+    client.Remember("what's the weather", "Sunny, 24 degrees.");
+    EXPECT_EQ(client.Turns(), 1u);
+    const json messages = client.BuildRequest()["messages"];
+    ASSERT_EQ(messages.size(), 3u);  // system, then the exchange
+    EXPECT_EQ(messages[1]["role"], "user");
+    EXPECT_EQ(messages[1]["content"], "what's the weather");
+    EXPECT_EQ(messages[2]["role"], "assistant");
+    EXPECT_EQ(messages[2]["content"], "Sunny, 24 degrees.");
+    client.Reset();
+    EXPECT_EQ(client.Turns(), 0u);
+}
+
+TEST(OllamaClient, HistoryIsBounded) {
+    auto o = Options();
+    o.maxTurns = 3;
+    hc::OllamaClient client{o};
+    for (int i = 0; i < 10; ++i) client.Remember(std::format("q{}", i), "a");
+    EXPECT_EQ(client.Turns(), 3u);
+    const json messages = client.BuildRequest()["messages"];
+    EXPECT_EQ(messages[1]["content"], "q7");  // the oldest kept, still a user turn
+    EXPECT_EQ(messages[1]["role"], "user");
+}
+
+TEST(ChatHistory, TrimKeepsWholeExchanges) {
+    json h = json::array();
+    for (int i = 0; i < 4; ++i) {
+        h.push_back({{"role", "user"}, {"content", i}});
+        h.push_back({{"role", "assistant"}, {"content", i}});
+    }
+    hc::TrimHistory(h, 0);
+    EXPECT_EQ(h.size(), 8u);  // 0 keeps everything
+    hc::TrimHistory(h, 2);
+    ASSERT_EQ(h.size(), 4u);
+    EXPECT_EQ(h[0]["role"], "user");
+    EXPECT_EQ(h[0]["content"], 2);
 }
