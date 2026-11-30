@@ -9,6 +9,10 @@
     Delete the preset's build directory and .\bin first.
 .PARAMETER NoTests
     Configure with HC_BUILD_TESTS=OFF.
+.PARAMETER Jobs
+    Parallel compile jobs. Default: one per CPU core, capped so each job has
+    about 1.5 GB of free memory (clang at -O3 can need that much on the big
+    files, and running out shows up as "LLVM ERROR: out of memory").
 .EXAMPLE
     ./b.ps1
 .EXAMPLE
@@ -19,7 +23,8 @@ param(
     [ValidateSet('clang', 'clang-cl', 'vs2022', 'release', 'cuda')]
     [string]$Preset = 'clang',
     [switch]$Clean,
-    [switch]$NoTests
+    [switch]$NoTests,
+    [int]$Jobs = 0
 )
 $ErrorActionPreference = 'Stop'
 
@@ -31,6 +36,23 @@ function Invoke-Native([string]$Exe, [string[]]$Arguments) {
 }
 
 $buildDir = Join-Path (Join-Path $PSScriptRoot 'build') $Preset
+
+function Get-BuildJobs {
+    $cores = [Environment]::ProcessorCount
+    $freeGb = $null
+    try {
+        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+        $freeGb = $os.FreePhysicalMemory / 1MB  # KB -> GB
+    } catch {
+        if (Test-Path /proc/meminfo) {
+            $line = Select-String -Path /proc/meminfo -Pattern '^MemAvailable:\s+(\d+)' | Select-Object -First 1
+            if ($line) { $freeGb = [double]$line.Matches[0].Groups[1].Value / 1MB }
+        }
+    }
+    if ($null -eq $freeGb) { return $cores }
+    return [Math]::Max(1, [Math]::Min($cores, [int][Math]::Floor($freeGb / 1.5)))
+}
+if ($Jobs -le 0) { $Jobs = Get-BuildJobs }
 
 if (-not (Test-CommandExists 'cmake')) {
     throw "cmake not found on PATH. Install it (e.g. 'winget install Kitware.CMake')."
@@ -60,8 +82,8 @@ try {
     Write-Step "Configuring ($Preset)"
     Invoke-Native 'cmake' $configure
 
-    Write-Step "Building ($Preset)"
-    Invoke-Native 'cmake' @('--build', '--preset', $Preset, '--parallel')
+    Write-Step "Building ($Preset, $Jobs jobs)"
+    Invoke-Native 'cmake' @('--build', '--preset', $Preset, '--parallel', "$Jobs")
 } finally {
     Pop-Location
 }
