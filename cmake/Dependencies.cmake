@@ -56,7 +56,7 @@ endif()
 # pieces we reuse: its vendored spdlog and its ModelStore library. Point
 # FETCHCONTENT_SOURCE_DIR_CPPLOCALLLMCODEASSIST at a local checkout to
 # develop against your working copy instead.
-set(HC_CPPLLM_TAG 6ac9989389cf977b52a9fd0c3a084776ee7fcd55 CACHE STRING
+set(HC_CPPLLM_TAG 02e7eda7bbf126102d3736365a43ebf206de499f CACHE STRING
     "CppLocalLlmCodeAssist commit providing CppLmmModelStore")
 FetchContent_Declare(CppLocalLlmCodeAssist
     GIT_REPOSITORY https://github.com/cschladetsch/CppLocalLlmCodeAssist.git
