@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cmath>
 #include <numbers>
 #include <random>
@@ -52,8 +53,9 @@ TEST(Segmenter, DetectsOneUtteranceWithPreRoll) {
     }
     ASSERT_EQ(got.size(), 1u);
     const double seconds = static_cast<double>(got[0].size()) / kRate;
-    EXPECT_GT(seconds, 1.5);   // speech + pre-roll
-    EXPECT_LT(seconds, 2.2);   // trailing silence trimmed
+    const double preRoll = std::chrono::duration<double>(hc::SegmenterConfig{}.preRoll).count();
+    EXPECT_GT(seconds, 1.5);                  // speech + pre-roll
+    EXPECT_LT(seconds, 1.5 + preRoll + 0.4);  // trailing silence trimmed to ~200 ms
 }
 
 TEST(Segmenter, ShortClickIsDiscarded) {
@@ -76,7 +78,8 @@ TEST(Segmenter, MaxLengthForcesCut) {
     const auto out = seg.Push(Concat({Noise(0.5, 0.001f), Tone(5.0, 0.3f)}));
     // Cut at the cap; an unbroken constant tone is then learned as noise.
     ASSERT_EQ(out.size(), 1u);
-    EXPECT_LE(out[0].size(), static_cast<std::size_t>(2.4 * kRate));
+    const double preRoll = std::chrono::duration<double>(cfg.preRoll).count();
+    EXPECT_LE(out[0].size(), static_cast<std::size_t>((2.0 + preRoll + 0.1) * kRate));
 }
 
 TEST(Segmenter, ResetDropsPartialUtterance) {
