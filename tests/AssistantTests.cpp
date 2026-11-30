@@ -539,6 +539,14 @@ TEST(Conversation, Phrases) {
     EXPECT_TRUE(hc::IsDismissal("Cheers!"));
     EXPECT_FALSE(hc::IsDismissal("thanks, and what about tomorrow?"));
     EXPECT_FALSE(hc::IsDismissal("what's the weather"));
+    EXPECT_TRUE(hc::IsSilenceHallucination("you"));
+    EXPECT_TRUE(hc::IsSilenceHallucination("The"));
+    EXPECT_TRUE(hc::IsSilenceHallucination("[BLANK_AUDIO]"));
+    EXPECT_TRUE(hc::IsSilenceHallucination("Thanks for watching!"));
+    EXPECT_TRUE(hc::IsSilenceHallucination(""));
+    EXPECT_FALSE(hc::IsSilenceHallucination("the time"));
+    EXPECT_FALSE(hc::IsSilenceHallucination("why"));
+    EXPECT_FALSE(hc::IsSilenceHallucination("thank you"));
     EXPECT_TRUE(hc::LooksLikeFollowUp("And tomorrow?"));
     EXPECT_TRUE(hc::LooksLikeFollowUp("Why?"));
     EXPECT_TRUE(hc::LooksLikeFollowUp("what about Paris"));

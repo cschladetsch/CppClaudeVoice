@@ -153,6 +153,7 @@ private:
     bool followUpWindow_ = false;  // AwaitQuestion after a reply rather than after the wake word
     std::vector<float> pending_;   // Continue: the speech so far (wake phrase + question)
     std::string pendingQuestion_;  // and what it was heard as
+    Clock::time_point nextPeek_{};  // Continue: next check for real words under steady noise
     std::optional<BargeInListener::Heard> bargedIn_;  // set when the last Say was interrupted
     RefineFn refine_;
     std::string lastSkillRequest_;  // what a skill last answered, for "and tomorrow?"

@@ -11,7 +11,7 @@ namespace hc {
 struct SegmenterConfig {
     std::uint32_t sampleRate = 16000;
     std::chrono::milliseconds frame{30};
-    std::chrono::milliseconds preRoll{300};        // audio kept from before speech onset
+    std::chrono::milliseconds preRoll{500};        // audio kept from before speech onset (300 clipped "Computer")
     std::chrono::milliseconds hangover{800};       // trailing silence that ends an utterance
     std::chrono::milliseconds minSpeech{250};      // shorter bursts are discarded as clicks
     std::chrono::milliseconds maxUtterance{20000};
@@ -34,6 +34,8 @@ public:
     void SetHangover(std::chrono::milliseconds hangover);
 
     [[nodiscard]] bool InSpeech() const { return inSpeech_; }
+    /// The utterance still being collected (empty when not in speech).
+    [[nodiscard]] std::span<const float> Current() const { return current_; }
     [[nodiscard]] float NoiseFloor() const { return floor_; }
     [[nodiscard]] float Threshold() const;
 

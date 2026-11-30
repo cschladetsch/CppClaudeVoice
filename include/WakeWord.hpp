@@ -89,6 +89,10 @@ bool IsStopCommand(std::string_view text);
 /// lone "you" whisper hears in near-silence.
 bool IsDismissal(std::string_view text);
 
+/// What whisper "hears" in silence or steady noise: "you", "the", "uh",
+/// "[BLANK_AUDIO]", "thanks for watching". Not a question; keep waiting.
+bool IsSilenceHallucination(std::string_view text);
+
 /// Reads as carrying on from the last answer ("and tomorrow?", "why?",
 /// "what about Paris?", "tell me more"), so it should keep its own words
 /// rather than be tidied up out of context.

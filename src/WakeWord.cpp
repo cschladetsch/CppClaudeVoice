@@ -328,6 +328,16 @@ bool IsDismissal(std::string_view text) {
     return std::ranges::find(kPhrases, words) != kPhrases.end();
 }
 
+bool IsSilenceHallucination(std::string_view text) {
+    const std::string words = CommandWords(text);
+    if (words.empty()) return true;
+    static constexpr std::array<std::string_view, 21> kPhrases{
+        "you", "the", "a", "i", "it", "so", "oh", "uh", "um", "hmm", "mm", "ah", "huh", "blank audio",
+        "blankaudio", "silence", "music", "applause", "thanks for watching", "thank you for watching",
+        "please subscribe"};
+    return std::ranges::find(kPhrases, words) != kPhrases.end();
+}
+
 bool LooksLikeFollowUp(std::string_view text) {
     const std::string words = CommandWords(text);
     static constexpr std::array<std::string_view, 12> kLeads{

@@ -30,6 +30,7 @@ SegmenterConfig MakeSegmenterConfig(const Config& c) {
 }
 
 constexpr std::chrono::minutes kFollowUpWindow{5};
+constexpr std::chrono::seconds kContinuePeek{2};
 
 /// Removes words[i..j) from a space-joined phrase list, by index.
 std::string Join(const std::vector<std::string>& words) {
@@ -165,6 +166,19 @@ void Assistant::Run(const std::atomic<bool>& stop) {
                 pending_.clear();
                 Answer(std::exchange(pendingQuestion_, {}));
             }
+        } else if (state_ == State::Continue && segmenter_.InSpeech() && Now() > nextPeek_) {
+            // Steady noise (a fan, music) can hold the energy VAD "in speech"
+            // for up to --max-utterance, so the finished question sat waiting.
+            // Every couple of seconds past the pause, check whether any words
+            // are actually being said; if not, answer now.
+            nextPeek_ = Now() + kContinuePeek;
+            auto peek = ears_->stt.Transcribe(segmenter_.Current(), wakePrompt_);
+            if (peek && IsSilenceHallucination(*peek)) {
+                spdlog::debug("only noise after the question ('{}'), answering", *peek);
+                segmenter_.Reset();
+                pending_.clear();
+                Answer(std::exchange(pendingQuestion_, {}));
+            }
         }
         if (config_.verbose && Now() - lastLevelLog > std::chrono::seconds{5}) {
             lastLevelLog = Now();
@@ -225,6 +239,12 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
             Resume(false);
             return;
         }
+        if (IsSilenceHallucination(question)) {
+            // Whisper's "you" / "The" from near-silence: not a question.
+            spdlog::debug("ignoring '{}' (silence)", question);
+            deadline_ = Now() + (followUpWindow_ ? config_.followUpTimeout : config_.commandTimeout);
+            return;
+        }
         Answer(question);
         return;
     }
@@ -261,6 +281,7 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
     pendingQuestion_ = question;
     Enter(State::Continue);
     deadline_ = Now() + std::max(config_.questionSilence - config_.silenceHangover, std::chrono::milliseconds{0});
+    nextPeek_ = deadline_ + kContinuePeek;
 }
 
 std::string Assistant::Question(std::span<const float> pcm) {

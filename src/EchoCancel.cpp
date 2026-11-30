@@ -4,6 +4,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <condition_variable>
@@ -133,6 +134,10 @@ struct ComPtr {
         if (p != nullptr) p->Release();
     }
     T* operator->() const { return p; }
+    void Reset() {
+        if (p != nullptr) p->Release();
+        p = nullptr;
+    }
 };
 
 /// Sets up the DSP in single-channel AEC mode (default microphone, default
@@ -188,6 +193,37 @@ HRESULT CreateDsp(ComPtr<IMediaObject>& dmo, std::string& error) {
     return hr;
 }
 
+// Pulls cancelled audio from the DSP until it fails (or we are asked to stop).
+// Returns the failure, or S_OK on stop.
+HRESULT Pump(std::stop_token stop, IMediaObject& dmo, EchoCancelledMicrophone::Impl& impl) {
+    auto* buffer = new Buffer(kCaptureRate * 2);  // 1 s of 16-bit samples
+    std::vector<float> samples;
+    HRESULT result = S_OK;
+    while (!stop.stop_requested() && SUCCEEDED(result)) {
+        DMO_OUTPUT_DATA_BUFFER out{};
+        out.pBuffer = buffer;
+        do {
+            buffer->SetLength(0);
+            out.dwStatus = 0;
+            DWORD status = 0;
+            if (const HRESULT hr = dmo.ProcessOutput(0, 1, &out, &status); FAILED(hr)) {
+                result = hr;
+                break;
+            }
+            BYTE* data = nullptr;
+            DWORD length = 0;
+            buffer->GetBufferAndLength(&data, &length);
+            const auto* pcm = reinterpret_cast<const std::int16_t*>(data);
+            samples.resize(length / 2);
+            for (std::size_t i = 0; i < samples.size(); ++i) samples[i] = static_cast<float>(pcm[i]) / 32768.0f;
+            if (!samples.empty()) impl.Push(samples);
+        } while ((out.dwStatus & DMO_OUTPUT_DATA_BUFFERF_INCOMPLETE) != 0);
+        if (SUCCEEDED(result)) std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    }
+    buffer->Release();
+    return result;
+}
+
 void RunDsp(std::stop_token stop, EchoCancelledMicrophone::Impl& impl, std::promise<std::string>& started) {
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     {
@@ -200,34 +236,35 @@ void RunDsp(std::stop_token stop, EchoCancelledMicrophone::Impl& impl, std::prom
         }
         started.set_value({});
 
-        auto* buffer = new Buffer(kCaptureRate * 2);  // 1 s of 16-bit samples
-        std::vector<float> samples;
-        bool warned = false;
-        while (!stop.stop_requested()) {
-            DMO_OUTPUT_DATA_BUFFER out{};
-            out.pBuffer = buffer;
-            do {
-                buffer->SetLength(0);
-                out.dwStatus = 0;
-                DWORD status = 0;
-                const HRESULT hr = dmo->ProcessOutput(0, 1, &out, &status);
-                if (FAILED(hr)) {
-                    if (!warned) spdlog::warn("echo cancellation: {}", HrText("ProcessOutput", hr));
-                    warned = true;
-                    break;
-                }
-                BYTE* data = nullptr;
-                DWORD length = 0;
-                buffer->GetBufferAndLength(&data, &length);
-                const auto* pcm = reinterpret_cast<const std::int16_t*>(data);
-                samples.resize(length / 2);
-                for (std::size_t i = 0; i < samples.size(); ++i) samples[i] = static_cast<float>(pcm[i]) / 32768.0f;
-                if (!samples.empty()) impl.Push(samples);
-            } while ((out.dwStatus & DMO_OUTPUT_DATA_BUFFERF_INCOMPLETE) != 0);
-            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+        // The DSP dies for good when its devices go away (AUDCLNT_E_DEVICE_INVALIDATED:
+        // a headset plugged in, the default device changed, sleep and resume).
+        // Without this the microphone went silent with only a single warning.
+        for (int attempt = 0; !stop.stop_requested();) {
+            const HRESULT hr = Pump(stop, *dmo.p, impl);
+            if (stop.stop_requested()) break;
+            if (attempt == 0) spdlog::warn("echo cancellation: {}; restarting the microphone", HrText("ProcessOutput", hr));
+            dmo->FreeStreamingResources();
+            dmo.Reset();
+            // Back off 0.5 s, 1 s, 2 s ... capped at 5 s, so a missing mic doesn't spin.
+            const auto wait = std::chrono::milliseconds{std::min(500 << std::min(attempt, 4), 5000)};
+            for (auto until = std::chrono::steady_clock::now() + wait;
+                 !stop.stop_requested() && std::chrono::steady_clock::now() < until;) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{50});
+            }
+            if (stop.stop_requested()) break;
+            // The DSP needs a live render stream on the (possibly new) default speaker.
+            impl.keepAlive.reset();
+            if (auto keepAlive = SilentStream::Open()) impl.keepAlive = std::move(*keepAlive);
+            if (FAILED(CreateDsp(dmo, error))) {
+                if (attempt == 0) spdlog::warn("echo cancellation: {}; will keep trying", error);
+                dmo.Reset();
+                ++attempt;
+                continue;
+            }
+            spdlog::info("echo cancellation: microphone restarted");
+            attempt = 0;
         }
-        buffer->Release();
-        dmo->FreeStreamingResources();
+        if (dmo.p != nullptr) dmo->FreeStreamingResources();
     }
     if (SUCCEEDED(com)) CoUninitialize();
 }
