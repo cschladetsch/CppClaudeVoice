@@ -496,7 +496,7 @@ function New-WindowsShortcut([string]$Path, [string]$Description, [int]$WindowSt
 
 function Get-AutostartPath {
     if ($OnWindows) { return Join-Path ([Environment]::GetFolderPath('Startup')) 'Hey Computer.lnk' }
-    if ($OnMac) { return Join-Path $HOME 'Library/LaunchAgents/com.cppanthropicvoice.hey-computer.plist' }
+    if ($OnMac) { return Join-Path $HOME 'Library/LaunchAgents/com.cppcomputervoice.hey-computer.plist' }
     return Join-Path $HOME '.config/autostart/hey-computer.desktop'
 }
 
@@ -512,7 +512,7 @@ function Install-Autostart {
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>Label</key><string>com.cppanthropicvoice.hey-computer</string>
+  <key>Label</key><string>com.cppcomputervoice.hey-computer</string>
   <key>ProgramArguments</key><array><string>$Exe</string></array>
   <key>WorkingDirectory</key><string>$Root</string>
   <key>RunAtLoad</key><true/>

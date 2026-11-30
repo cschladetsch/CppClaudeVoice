@@ -9,7 +9,7 @@ TEST(CleanTranscript, StripsAnnotations) {
 }
 
 TEST(CleanTranscript, CollapsesWhitespace) {
-    EXPECT_EQ(hc::CleanTranscript("  Hey\tAnthropic \n what  time "), "Hey Computer what time");
+    EXPECT_EQ(hc::CleanTranscript("  Hey\tComputer \n what  time "), "Hey Computer what time");
 }
 
 TEST(CleanTranscript, LeavesPlainTextAlone) {

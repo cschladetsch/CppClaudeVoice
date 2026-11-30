@@ -57,15 +57,15 @@ TEST_P(WakeWordNegative, DoesNotMatch) { EXPECT_FALSE(WakeWordMatcher{}.Find(Get
 INSTANTIATE_TEST_SUITE_P(OrdinarySpeech, WakeWordNegative,
                          ::testing::Values("my computer is slow", "the computer crashed again", "hey there", "",
                                            "   ", "a computer", "hey you, compute the total", "computers are nice",
-                                           "hey anthropic"));
+                                           "hey jarvis"));
 
 TEST(WakeWord, Configurable) {
-    WakeWordMatcher anthropic{"hey anthropic"};
-    EXPECT_TRUE(anthropic.Find("hey cloud what time is it"));
-    EXPECT_TRUE(anthropic.Find("Okay Clawed, go"));
-    EXPECT_TRUE(anthropic.Find("heyanthropic"));
-    EXPECT_FALSE(anthropic.Find("there's a cloud over there"));
-    EXPECT_FALSE(anthropic.Find("hey computer"));
+    WakeWordMatcher friday{"hey friday"};
+    EXPECT_TRUE(friday.Find("hey fryday what time is it"));
+    EXPECT_TRUE(friday.Find("Okay Friday, go"));
+    EXPECT_TRUE(friday.Find("heyfriday"));
+    EXPECT_FALSE(friday.Find("see you on friday"));
+    EXPECT_FALSE(friday.Find("hey computer"));
 
     WakeWordMatcher jarvis{"ok jarvis"};
     EXPECT_EQ(jarvis.Display(), "Ok Jarvis");
@@ -118,8 +118,8 @@ TEST(WakeWordHelpers, NormalizeWord) {
 }
 
 TEST(WakeWordHelpers, EditDistance) {
-    EXPECT_EQ(hc::EditDistance("anthropic", "anthropic"), 0u);
-    EXPECT_EQ(hc::EditDistance("anthropic", "claud"), 1u);
+    EXPECT_EQ(hc::EditDistance("friday", "friday"), 0u);
+    EXPECT_EQ(hc::EditDistance("friday", "fryday"), 1u);
     EXPECT_EQ(hc::EditDistance("", "abc"), 3u);
     EXPECT_EQ(hc::EditDistance("kitten", "sitting"), 3u);
 }
@@ -130,10 +130,10 @@ TEST(WakeWordHelpers, SoundsLikeName) {
     EXPECT_TRUE(m.SoundsLikeName("komputor"));  // c/k and one slip
     EXPECT_FALSE(m.SoundsLikeName("complete"));
     EXPECT_FALSE(m.SoundsLikeName("company"));
-    WakeWordMatcher c{"hey anthropic"};
-    EXPECT_TRUE(c.SoundsLikeName("clause"));
-    EXPECT_FALSE(c.SoundsLikeName("clue"));
-    EXPECT_FALSE(c.SoundsLikeName("maude"));
+    WakeWordMatcher f{"hey friday"};
+    EXPECT_TRUE(f.SoundsLikeName("fryday"));
+    EXPECT_FALSE(f.SoundsLikeName("fries"));
+    EXPECT_FALSE(f.SoundsLikeName("monday"));
 }
 
 TEST(ResetCommand, Recognised) {

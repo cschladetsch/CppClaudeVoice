@@ -11,8 +11,8 @@ Assistant, Spotify, media, volume, the display, Wi-Fi, windows, dictation,
 screenshots, pictures, translation, builds and CI. You can add phrases of your
 own that run PowerShell, skill plugins in any language with a C ABI, and
 routines that chain them together. Everything else goes to an LLM: by
-default DeepSeek on your own Ollama server, free and local, or Anthropic with
-`--llm anthropic`.
+default DeepSeek on your own Ollama server, free and local, or a hosted model such as
+Anthropic's with `--llm anthropic`.
 
 ![Demo: wake reply, weather, a timer, time, volume, a plugin and a DeepSeek answer](docs/demo.gif)
 
@@ -160,7 +160,7 @@ plugin.
 ```bash
 bin/hey-computer                           # or ./r.ps1 -SkipBuild; Ollama must be running
 
-# Anthropic instead of DeepSeek:
+# Anthropic API instead of DeepSeek:
 export ANTHROPIC_API_KEY=sk-ant-...      # PowerShell: $env:ANTHROPIC_API_KEY="sk-ant-..."
 bin/hey-computer --llm anthropic
 ```
