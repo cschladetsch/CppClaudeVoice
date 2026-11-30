@@ -72,10 +72,10 @@ public:
     /// (source skill/llm/reset/error), "announce" (a timer, a finished
     /// picture), "stopped", and "state" (text thinking/speaking/ready).
     struct Event {
-        std::string type;
-        std::string text;
-        std::string source;
-        std::string who;  // "Computer", "DeepSeek"
+        std::string type{};
+        std::string text{};
+        std::string source{};
+        std::string who{};  // "Computer", "DeepSeek"
     };
     /// Called from whichever thread the event happens on.
     using EventFn = std::function<void(const Event&)>;
@@ -85,8 +85,8 @@ public:
     struct Response {
         enum class Kind { Stop, Reset, Skill, Llm, Error };
         Kind kind = Kind::Skill;
-        std::string text;          // what to say (may hold [[lang:...]] voice markup)
-        std::string understoodAs;  // the tidied or follow-up request, if it changed
+        std::string text{};        // what to say (may hold [[lang:...]] voice markup)
+        std::string understoodAs{};  // the tidied or follow-up request, if it changed
     };
     /// Routes a request: routines, skills, follow-ups, the tidy-up model,
     /// then the LLM. Thread-safe; speaks nothing.
