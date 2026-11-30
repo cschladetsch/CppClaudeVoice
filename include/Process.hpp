@@ -14,6 +14,9 @@ struct ProcessOptions {
     bool quiet = true;                                // discard stdout/stderr
     bool wait = true;                                 // false: launch and return 0 at once
     bool newConsole = false;                          // Windows: give console apps their own window
+    /// Send stdout and stderr to this file (created or truncated) instead;
+    /// overrides quiet. For tools whose output explains a failure.
+    std::optional<std::filesystem::path> outputFile = std::nullopt;
 };
 
 /// Runs argv[0] (searched on PATH) without a shell. With wait (the default)

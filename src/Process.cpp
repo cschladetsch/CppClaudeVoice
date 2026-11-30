@@ -85,7 +85,14 @@ std::expected<int, std::string> RunProcess(std::span<const std::string> argv, co
             return std::unexpected(std::format("cannot open {}", options.stdinFile->string()));
         }
     }
-    if (options.quiet) {
+    if (options.outputFile) {
+        nul.reset(CreateFileW(options.outputFile->wstring().c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr));
+        if (nul.get() == INVALID_HANDLE_VALUE) {
+            nul.release();
+            return std::unexpected(std::format("cannot write {}", options.outputFile->string()));
+        }
+    } else if (options.quiet) {
         nul.reset(CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr));
     }
 
@@ -193,7 +200,11 @@ std::expected<int, std::string> RunProcess(std::span<const std::string> argv, co
     posix_spawn_file_actions_init(&actions);
     const std::string stdinPath = options.stdinFile ? options.stdinFile->string() : std::string{};
     if (options.stdinFile) posix_spawn_file_actions_addopen(&actions, 0, stdinPath.c_str(), O_RDONLY, 0);
-    if (options.quiet) {
+    const std::string outputPath = options.outputFile ? options.outputFile->string() : std::string{};
+    if (options.outputFile) {
+        posix_spawn_file_actions_addopen(&actions, 1, outputPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        posix_spawn_file_actions_adddup2(&actions, 1, 2);
+    } else if (options.quiet) {
         posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0);
         posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0);
     }

@@ -248,7 +248,7 @@ flowchart LR
     S["ImageSkill<br/>(worker thread)"] --> B{"--image-backend"}
     B -->|"auto: server answers?"| A["AUTOMATIC1111 / Forge<br/>POST /sdapi/v1/txt2img<br/>at --image-url"]
     B -->|"auto: no server, or sdcpp"| SD["stable-diffusion.cpp sd-cli<br/>SD-Turbo q8_0 GGUF, 1 step"]
-    SD -.->|first use| GH["latest GitHub release<br/>vulkan build, avx2 fallback"]
+    SD -.->|first use| GH["latest GitHub release<br/>vulkan build, cpu fallback"]
     SD -.->|first use| HF["huggingface.co<br/>Green-Sky/SD-Turbo-GGUF (2 GB)"]
     A --> PNG["~/Pictures/HeyComputer/<br/>2026-11-28_181502-a-fox-in-the-snow.png"]
     SD --> PNG
@@ -258,8 +258,11 @@ flowchart LR
   On first use the app fetches the latest release and the SD-Turbo model into
   the model store, saying so while it downloads. SD-Turbo needs one sampling
   step, so a 512×512 picture takes a few seconds on a GPU and well under a
-  minute on a CPU. On Windows it tries the Vulkan build and falls back to AVX2;
-  `--image-build cuda12` (or `avx512`, ...) picks one.
+  minute on a CPU. On Windows it tries the Vulkan build and falls back to the
+  CPU build; `--image-build cuda12` (or `cpu`, `rocm`) picks one. Each run's
+  output goes to `last-run.log` next to `sd-cli`, and its last lines are copied
+  into the app's log when it fails. A build that fails is skipped until the
+  next start.
 - **AUTOMATIC1111, Forge or SD.Next:** if one is running at `--image-url`
   (started with `--api`), `auto` uses it with whatever checkpoint it has
   loaded. `--image-backend sdcpp` or `a1111` forces one.

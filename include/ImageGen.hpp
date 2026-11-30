@@ -39,10 +39,18 @@ ImageGenerator MakeImageGenerator(const Config& config);
 // Pieces, exposed for tests.
 
 /// Picks the stable-diffusion.cpp release asset (a .zip) for this platform
-/// and build ("avx2", "vulkan", "cuda12", ...; "" = the platform's CPU build).
+/// and build ("cpu", "vulkan", "cuda12", "rocm", ...; "" = the platform's CPU
+/// build). On Windows the old CPU build names (avx, avx2, avx512, noavx) fall
+/// back to the single win-cpu build current releases ship.
 /// platform is "windows", "linux" or "macos".
 std::optional<std::string> PickSdAsset(std::span<const std::string> assetNames, std::string_view platform,
                                        std::string_view build);
+
+/// "", cpu, avx, avx2, avx512, noavx: a CPU-only build.
+bool IsSdCpuBuild(std::string_view build);
+
+/// What an sd exit code means ("sd crashed (0xC0000409: ...)").
+std::string SdExitText(int code);
 
 /// Builds tried in order for --image-build auto on this platform.
 std::vector<std::string> SdBuildsToTry(std::string_view platform, std::string_view build);

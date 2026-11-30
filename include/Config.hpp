@@ -83,7 +83,7 @@ struct Config {
     std::string imageUrl = "http://127.0.0.1:7860";  // AUTOMATIC1111 / Forge
     std::string imageModel =            // sd.cpp: a file, or an https URL for the model store
         "https://huggingface.co/Green-Sky/SD-Turbo-GGUF/resolve/main/sd_turbo-f16-q8_0.gguf";
-    std::string imageBuild = "auto";    // sd.cpp release build: auto, avx2, vulkan, cuda12, ...
+    std::string imageBuild = "auto";    // sd.cpp release build: auto, cpu, vulkan, cuda12, rocm
     int imageSteps = 1;                 // SD-Turbo needs just one
     int imageSize = 512;
     bool refine = true;       // tidy up what was heard with a local model before acting on it

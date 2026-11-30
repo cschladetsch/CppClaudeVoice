@@ -14,6 +14,8 @@
 #include <cctype>
 #include <format>
 #include <fstream>
+#include <memory>
+#include <set>
 
 namespace hc {
 namespace fs = std::filesystem;
@@ -98,9 +100,18 @@ std::expected<fs::path, std::string> EnsureSdExecutable(const std::string& build
     }
     auto pick = PickSdAsset(names, kPlatform, build);
     if (!pick) {
-        return std::unexpected(std::format("no stable-diffusion.cpp download for {} {}", kPlatform,
-                                           build.empty() ? "cpu" : build));
+        std::string have;
+        for (const auto& n : names) {
+            if (!Lower(n).ends_with(".zip")) continue;
+            if (!have.empty()) have += ", ";
+            have += n;
+        }
+        return std::unexpected(std::format("no stable-diffusion.cpp {} download for {} in {} (it has: {})",
+                                           build.empty() ? "cpu" : build, kPlatform, j.value("tag_name", "?"),
+                                           have.empty() ? "nothing" : have));
     }
+    spdlog::info("stable-diffusion.cpp {}: installing {} from {}", build.empty() ? "cpu" : build, *pick,
+                 j.value("tag_name", "?"));
     std::vector<std::string> wanted{*pick};
     if (Contains(build, "cuda")) {  // the CUDA build needs the CUDA runtime DLLs next to it
         for (const auto& n : names) {
@@ -146,27 +157,67 @@ std::expected<fs::path, std::string> EnsureSdModel(const Config& config, const N
     return models.EnsureFile("sd-models", file, m);
 }
 
+/// The last few lines of sd's output, for the log.
+std::string Tail(const fs::path& file, std::size_t lines) {
+    std::ifstream in{file, std::ios::binary};
+    std::vector<std::string> all;
+    for (std::string line; std::getline(in, line);) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        // sd redraws its progress bar with \r: keep only the last frame.
+        if (auto cr = line.rfind('\r'); cr != std::string::npos) line.erase(0, cr + 1);
+        if (!line.empty()) all.push_back(std::move(line));
+    }
+    std::string out;
+    for (std::size_t i = all.size() > lines ? all.size() - lines : 0; i < all.size(); ++i) {
+        out += "\n    ";
+        out += all[i];
+    }
+    return out;
+}
+
 ImageGenerator SdCppGenerator(const Config& config) {
-    return [config](const ImageJob& job, const NotifyFn& notify) -> std::expected<void, std::string> {
+    // A build that crashed once (a GPU driver it doesn't get on with, say)
+    // isn't tried again until the next start, so later pictures go straight
+    // to the build that works.
+    auto broken = std::make_shared<std::set<std::string>>();
+    return [config, broken](const ImageJob& job, const NotifyFn& notify) -> std::expected<void, std::string> {
         auto model = EnsureSdModel(config, notify);
         if (!model) return std::unexpected(model.error());
-        std::string lastError = "no build to try";
+        std::vector<std::string> errors;
         for (const auto& build : SdBuildsToTry(kPlatform, config.imageBuild)) {
+            const std::string name = build.empty() ? "cpu" : build;
+            if (broken->contains(build)) {
+                spdlog::debug("stable-diffusion.cpp {}: skipped, it failed earlier", name);
+                continue;
+            }
             auto exe = EnsureSdExecutable(build, notify);
             if (!exe) {
-                lastError = exe.error();
-                spdlog::warn("stable-diffusion.cpp {}: {}", build, lastError);
+                spdlog::warn("stable-diffusion.cpp {}: {}", name, exe.error());
+                errors.push_back(std::format("{}: {}", name, exe.error()));
                 continue;
             }
             const auto argv = SdCommand(*exe, *model, job, config.imageSteps, config.imageSize);
-            spdlog::debug("running {}", exe->string());
-            auto rc = RunProcess(argv, ProcessOptions{.stdinFile = std::nullopt, .quiet = !config.verbose});
+            const fs::path log = exe->parent_path() / "last-run.log";
+            spdlog::debug("running {} (output in {})", exe->string(), log.string());
             std::error_code ec;
+            fs::remove(job.output, ec);
+            auto rc = RunProcess(argv, ProcessOptions{.stdinFile = std::nullopt,
+                                                      .quiet = true,
+                                                      .wait = true,
+                                                      .newConsole = false,
+                                                      .outputFile = log});
             if (rc && *rc == 0 && fs::exists(job.output, ec)) return {};
-            lastError = rc ? std::format("sd exited with code {}", *rc) : rc.error();
-            spdlog::warn("stable-diffusion.cpp {}: {}", build.empty() ? "cpu" : build, lastError);
+            const std::string why = !rc        ? rc.error()
+                                    : *rc != 0 ? SdExitText(*rc)
+                                               : std::string{"sd finished but wrote no picture"};
+            spdlog::warn("stable-diffusion.cpp {}: {}. Its last output ({}):{}", name, why, log.string(), Tail(log, 15));
+            errors.push_back(std::format("{}: {}", name, why));
+            broken->insert(build);
         }
-        return std::unexpected(lastError);
+        if (errors.empty()) return std::unexpected("no stable-diffusion.cpp build left to try");
+        std::string all;
+        for (const auto& e : errors) all += (all.empty() ? "" : "; ") + e;
+        return std::unexpected(all);
     };
 }
 
@@ -230,7 +281,11 @@ std::optional<std::string> PickSdAsset(std::span<const std::string> assetNames, 
         if (!n.ends_with(".zip") || !Contains(n, "bin") || n.starts_with("cudart")) continue;
         const bool gpu = std::ranges::any_of(kGpu, [&](std::string_view g) { return Contains(n, g); });
         if (platform == "windows") {
-            if (Contains(n, std::format("win-{}-x64", b.empty() ? "avx2" : b))) return name;
+            // "rocm" also finds "win-rocm-10.1.0-x64".
+            if (Contains(n, std::format("win-{}-x64", b.empty() ? "cpu" : b)) ||
+                (!b.empty() && Contains(n, std::format("win-{}-", b)) && n.ends_with("-x64.zip"))) {
+                return name;
+            }
         } else if (platform.starts_with("linux")) {
             if (!Contains(n, "linux")) continue;
             const bool arm = Contains(n, "arm64") || Contains(n, "aarch64");
@@ -243,14 +298,49 @@ std::optional<std::string> PickSdAsset(std::span<const std::string> assetNames, 
             if (b.empty() || Contains(n, b)) return name;
         }
     }
+    // Older releases shipped win-avx/avx2/avx512/noavx CPU builds; current ones
+    // ship one win-cpu build that picks its instruction set at run time.
+    if (platform == "windows" && IsSdCpuBuild(b)) {
+        for (const auto& name : assetNames) {
+            const std::string n = Lower(name);
+            if (n.ends_with(".zip") && !n.starts_with("cudart") && Contains(n, "bin-win-cpu-x64")) return name;
+        }
+        for (const auto& name : assetNames) {
+            if (Lower(name).ends_with(".zip") && Contains(Lower(name), "bin-win-avx2-x64")) return name;
+        }
+    }
     return std::nullopt;
+}
+
+bool IsSdCpuBuild(std::string_view build) {
+    const std::string b = Lower(build);
+    return b.empty() || b == "cpu" || b == "avx" || b == "avx2" || b == "avx512" || b == "noavx";
+}
+
+std::string SdExitText(int code) {
+    switch (static_cast<unsigned>(code)) {
+    case 0xC0000409u:
+        return "sd crashed (0xC0000409: it aborted, usually a failed check inside ggml or the GPU driver)";
+    case 0xC0000005u:
+        return "sd crashed (0xC0000005: access violation)";
+    case 0xC0000135u:
+        return "sd couldn't start (0xC0000135: a DLL it needs is missing)";
+    case 0xC000001Du:
+        return "sd crashed (0xC000001D: illegal instruction, this CPU lacks an instruction set the build needs)";
+    case 0xC0000017u:
+    case 0xC00000FDu:
+        return std::format("sd ran out of memory (0x{:08X})", static_cast<unsigned>(code));
+    default:
+        if (code < 0 || code > 255) return std::format("sd exited with code 0x{:08X}", static_cast<unsigned>(code));
+        return std::format("sd exited with code {}", code);
+    }
 }
 
 std::vector<std::string> SdBuildsToTry(std::string_view platform, std::string_view build) {
     if (!build.empty() && build != "auto") return {std::string{build}};
     // Vulkan runs on NVIDIA, AMD and Intel GPUs without extra runtimes; the
     // AVX2 CPU build is the fallback for when there's no usable GPU.
-    if (platform == "windows") return {"vulkan", "avx2"};
+    if (platform == "windows") return {"vulkan", "cpu"};
     return {""};
 }
 

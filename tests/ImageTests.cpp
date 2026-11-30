@@ -165,8 +165,39 @@ TEST(SdCpp, PicksTheRightReleaseAsset) {
     EXPECT_EQ(hc::PickSdAsset(assets, "windows", "rocm"), std::nullopt);
 }
 
+// Current releases (master-995 onwards) ship one CPU build for Windows.
+TEST(PickSdAsset, CurrentWindowsReleaseNames) {
+    const std::vector<std::string> assets{
+        "cudart-sd-bin-win-cu12-x64.zip",
+        "sd-master-fd21ecf-bin-Darwin-macOS-26.6.2-arm64.zip",
+        "sd-master-fd21ecf-bin-Linux-Ubuntu-24.04-x86_64-rocm-10.1.0.zip",
+        "sd-master-fd21ecf-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip",
+        "sd-master-fd21ecf-bin-Linux-Ubuntu-24.04-x86_64.zip",
+        "sd-master-fd21ecf-bin-win-cpu-x64.zip",
+        "sd-master-fd21ecf-bin-win-cuda12-x64.zip",
+        "sd-master-fd21ecf-bin-win-rocm-10.1.0-x64.zip",
+        "sd-master-fd21ecf-bin-win-vulkan-x64.zip",
+    };
+    const std::string cpu = "sd-master-fd21ecf-bin-win-cpu-x64.zip";
+    EXPECT_EQ(hc::PickSdAsset(assets, "windows", ""), cpu);
+    EXPECT_EQ(hc::PickSdAsset(assets, "windows", "cpu"), cpu);
+    EXPECT_EQ(hc::PickSdAsset(assets, "windows", "avx2"), cpu);
+    EXPECT_EQ(hc::PickSdAsset(assets, "windows", "AVX512"), cpu);
+    EXPECT_EQ(hc::PickSdAsset(assets, "windows", "vulkan"), "sd-master-fd21ecf-bin-win-vulkan-x64.zip");
+    EXPECT_EQ(hc::PickSdAsset(assets, "windows", "cuda12"), "sd-master-fd21ecf-bin-win-cuda12-x64.zip");
+    EXPECT_EQ(hc::PickSdAsset(assets, "windows", "rocm"), "sd-master-fd21ecf-bin-win-rocm-10.1.0-x64.zip");
+    EXPECT_EQ(hc::PickSdAsset(assets, "windows", "sycl"), std::nullopt);
+    EXPECT_EQ(hc::PickSdAsset(assets, "linux", ""), "sd-master-fd21ecf-bin-Linux-Ubuntu-24.04-x86_64.zip");
+}
+
+TEST(SdExitText, ExplainsWindowsCrashCodes) {
+    EXPECT_NE(hc::SdExitText(-1073740791).find("0xC0000409"), std::string::npos);  // what Vulkan did
+    EXPECT_NE(hc::SdExitText(-1073741515).find("DLL"), std::string::npos);
+    EXPECT_EQ(hc::SdExitText(1), "sd exited with code 1");
+}
+
 TEST(SdCpp, BuildOrder) {
-    EXPECT_EQ(hc::SdBuildsToTry("windows", "auto"), (std::vector<std::string>{"vulkan", "avx2"}));
+    EXPECT_EQ(hc::SdBuildsToTry("windows", "auto"), (std::vector<std::string>{"vulkan", "cpu"}));
     EXPECT_EQ(hc::SdBuildsToTry("windows", "cuda12"), std::vector<std::string>{"cuda12"});
     EXPECT_EQ(hc::SdBuildsToTry("linux", "auto"), std::vector<std::string>{""});
 }

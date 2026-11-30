@@ -91,3 +91,21 @@ TEST(RunProcessOutput, KillsSlowChildren) {
     EXPECT_NE(r.error().find("longer than"), std::string::npos);
 }
 #endif
+
+TEST(RunProcess, OutputFileGetsStdoutAndStderr) {
+    hc::test::TempDir dir;
+    const auto log = dir.path() / "out.log";
+#if defined(_WIN32)
+    const std::array<std::string, 3> argv{"cmd", "/c", "echo to-out& echo to-err 1>&2& exit 2"};
+#else
+    const std::array<std::string, 3> argv{"sh", "-c", "echo to-out; echo to-err >&2; exit 2"};
+#endif
+    auto rc = hc::RunProcess(argv, {.stdinFile = std::nullopt, .quiet = true, .wait = true, .newConsole = false,
+                                    .outputFile = log});
+    ASSERT_TRUE(rc) << rc.error();
+    EXPECT_EQ(*rc, 2);
+    std::ifstream in{log};
+    const std::string text{std::istreambuf_iterator<char>{in}, {}};
+    EXPECT_NE(text.find("to-out"), std::string::npos);
+    EXPECT_NE(text.find("to-err"), std::string::npos);
+}

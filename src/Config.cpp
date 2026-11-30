@@ -66,8 +66,8 @@ Pictures ("draw a cat on a skateboard")
                           --image-url if one is running, else stable-diffusion.cpp)
   --image-url URL         A1111/Forge server (default http://127.0.0.1:7860)
   --image-model M         sd.cpp model: a file or https URL (default SD-Turbo q8_0 GGUF)
-  --image-build B         sd.cpp build: auto|avx2|avx512|vulkan|cuda12 (default auto:
-                          vulkan, falling back to avx2, on Windows)
+  --image-build B         sd.cpp build: auto|cpu|vulkan|cuda12|rocm (default auto:
+                          vulkan, falling back to cpu, on Windows)
   --image-steps N         Sampling steps (default 1, right for SD-Turbo)
   --image-size N          Width and height in pixels (default 512)
   --image-dir DIR         Where pictures are saved (default ~/Pictures/HeyComputer)
