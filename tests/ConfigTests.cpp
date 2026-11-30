@@ -21,16 +21,17 @@ TEST(Config, Defaults) {
     EXPECT_EQ(c->ollamaModel, "deepseek-r1:8b");
     EXPECT_EQ(c->ollamaUrl, "http://127.0.0.1:11434");
     EXPECT_FALSE(c->think);
-    EXPECT_EQ(c->model, "anthropic-opus-5-5");
+    EXPECT_TRUE(c->model.empty());
+    EXPECT_FALSE(c->serverFallbacks);
     EXPECT_EQ(c->sttModel, "base.en");
     EXPECT_EQ(c->tts, hc::TtsEngine::Piper);
 }
 
 TEST(Config, ParsesValuesBothForms) {
-    auto c = Parse({"--model", "anthropic-sonnet-5-5", "--stt-model=small.en", "--silence-ms", "600", "--tts", "espeak",
+    auto c = Parse({"--model", "model-b", "--stt-model=small.en", "--silence-ms", "600", "--tts", "espeak",
                     "--follow-up", "--no-fallbacks", "--vad-threshold", "0.02"});
     ASSERT_TRUE(c) << c.error();
-    EXPECT_EQ(c->model, "anthropic-sonnet-5-5");
+    EXPECT_EQ(c->model, "model-b");
     EXPECT_EQ(c->sttModel, "small.en");
     EXPECT_EQ(c->silenceHangover.count(), 600);
     EXPECT_EQ(c->tts, hc::TtsEngine::Espeak);
@@ -95,9 +96,11 @@ TEST(Env, SetAndGetRoundTrip) {
 }
 
 TEST(Config, LlmSelection) {
-    auto c = Parse({"--llm", "anthropic"});
-    ASSERT_TRUE(c);
+    EXPECT_FALSE(Parse({"--llm", "anthropic"}));  // no built-in model: you name one
+    auto c = Parse({"--llm", "anthropic", "--model", "model-a", "--fallbacks"});
+    ASSERT_TRUE(c) << c.error();
     EXPECT_EQ(c->llm, hc::LlmBackend::Anthropic);
+    EXPECT_TRUE(c->serverFallbacks);
     c = Parse({"--llm=deepseek", "--ollama-model", "deepseek-r1:14b", "--ollama-url", "http://box:11434/", "--think"});
     ASSERT_TRUE(c) << c.error();
     EXPECT_EQ(c->llm, hc::LlmBackend::DeepSeek);

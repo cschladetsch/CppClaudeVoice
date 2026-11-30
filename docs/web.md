@@ -13,7 +13,7 @@ question, see the reply, and watch what you say to the PC appear live.
 OpenJS.NodeJS.LTS`). It runs `npm ci` and `npm run build` only when `web/`
 changed, builds the assistant with `b.ps1`, starts `hey-computer`, waits for it
 to answer and opens your browser. Ctrl+C stops it. Anything it doesn't
-recognise goes to `hey-computer`: `./web.ps1 --llm anthropic`, `./web.ps1 -Port 9000`.
+recognise goes to `hey-computer`: `./web.ps1 --llm anthropic --model MODEL_ID`, `./web.ps1 -Port 9000`.
 
 - [What the page does](#what-the-page-does)
 - [Voice and the page together](#voice-and-the-page-together)

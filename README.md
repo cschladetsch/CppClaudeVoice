@@ -32,7 +32,7 @@ flowchart LR
     Refine -->|"now a skill matches"| TTS
     Refine -->|"still no match"| LLM{"--llm"}
     LLM -->|"deepseek (default)"| Ollama["Ollama<br/>deepseek-r1:8b"]
-    LLM -->|anthropic| API["Anthropic API<br/>anthropic-opus-5-5"]
+    LLM -->|anthropic| API["Anthropic API<br/>(--model)"]
     Ollama --> TTS["Piper TTS<br/>sentence by sentence"]
     API --> TTS
     TTS --> Spk["Speaker"]
@@ -61,7 +61,7 @@ flowchart LR
 | Skills | `ISkill` + self-registering built-ins + C-ABI plugins | Local models have no tool calling; rules are instant, predictable and testable |
 | Tidy-up | The local Ollama model, only when no skill matched | Fixes mishearings and loose wording without slowing exact commands |
 | LLM (default) | DeepSeek `deepseek-r1:8b` via [Ollama](https://ollama.com), reasoning off | Local and free; same server and model naming as CppLocalLlmCodeAssist |
-| LLM (`--llm anthropic`) | Anthropic Messages API, `anthropic-opus-5-5`, effort `low` | Raw HTTPS + nlohmann::json (there is no official C++ SDK) |
+| LLM (`--llm anthropic`) | Anthropic Messages API, the model you name with `--model`, effort `low` | Raw HTTPS + nlohmann::json (there is no official C++ SDK) |
 | Text to speech | [Piper](https://github.com/rhasspy/piper) `en_GB-jenny_dioco-medium`, plus voices for 20 other languages | Natural local neural voices, downloaded automatically |
 | Web data | Open-Meteo, Google News, Yahoo Finance | Free, no API key or sign-up |
 | Model storage | `~/.models`, through [CppLmmModelStore](https://github.com/cschladetsch/CppLocalLlmCodeAssist/tree/main/external/CppLmmModelStore) | One folder for every model of every AI project, Ollama's included, so nothing downloads twice |
@@ -162,7 +162,7 @@ bin/hey-computer                           # or ./r.ps1 -SkipBuild; Ollama must 
 
 # Anthropic API instead of DeepSeek:
 export ANTHROPIC_API_KEY=sk-ant-...      # PowerShell: $env:ANTHROPIC_API_KEY="sk-ant-..."
-bin/hey-computer --llm anthropic
+bin/hey-computer --llm anthropic --model MODEL_ID   # or "model" in hey-computer.json
 ```
 
 Then: *"Computer, what's the tallest mountain in Africa?"* in one breath, or

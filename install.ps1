@@ -449,6 +449,10 @@ function Install-Config {
             [IO.File]::WriteAllText($configFile, $text, (New-Object Text.UTF8Encoding $false))
         }
     }
+    if ($Llm -eq 'anthropic' -and -not $DryRun -and (Test-Path $configFile)) {
+        $cfg = Get-Content $configFile -Raw | ConvertFrom-Json
+        if (-not $cfg.model) { Write-Warn 'with "llm": "anthropic", also set "model" in hey-computer.json to the Anthropic model ID to use' }
+    }
     $Done.Add('settings')
 }
 

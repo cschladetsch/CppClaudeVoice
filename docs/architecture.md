@@ -480,18 +480,18 @@ missing model.
 
 ```json
 {
-  "model": "anthropic-opus-5-5",
+  "model": "<--model>",
   "max_tokens": 16000,
   "system": "<voice prompt: plain spoken sentences, brief>",
   "messages": [ ... ],
   "output_config": { "effort": "low" },
-  "fallbacks": "default"
+  "fallbacks": "default"          // only with --fallbacks
 }
 ```
 
 Sent with `anthropic-version: 2026-10-21` and the
 `server-side-fallback-2026-07-01` beta, so a refusal is retried on a
-fallback model server-side (`--no-fallbacks` turns that off). Assistant turns
+fallback model server-side when `--fallbacks` is on. Assistant turns
 are stored verbatim, thinking blocks included, as multi-turn history
 requires.
 

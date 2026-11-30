@@ -40,10 +40,10 @@ DeepSeek (local, via Ollama - the same server CppLocalLlmCodeAssist uses)
   --think                 Let deepseek-r1 reason before answering (slower)
 
 Anthropic API (--llm anthropic; needs ANTHROPIC_API_KEY)
-  --model ID              Anthropic model (default anthropic-opus-5-5)
+  --model ID              Anthropic model ID (required with --llm anthropic)
   --effort LEVEL          low|medium|high|xhigh|max (default low, for snappy replies)
   --max-tokens N          Response token cap (default 16000)
-  --no-fallbacks          Do not request server-side refusal fallbacks
+  --fallbacks             Request server-side refusal fallbacks (models that support them)
 
 Wake word and skills
   --config FILE           Options file (default hey-computer.json in the repo root;
@@ -370,7 +370,8 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     bool noRefine = false;
     bool noFollowUp = false;
     const std::map<std::string_view, bool*> flags{
-        {"--no-fallbacks", nullptr},  // handled below (inverted)
+        {"--fallbacks", &cfg.serverFallbacks},
+        {"--no-fallbacks", nullptr},  // the default; kept so old configs still parse
         {"--no-skills", &noSkills},
         {"--list-skills", &cfg.listSkills},
         {"--no-chime", &noChime},
@@ -404,7 +405,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         if (auto f = flags.find(arg); f != flags.end()) {
             if (inlineValue) return std::unexpected(std::format("{} takes no value", arg));
             if (f->second) *f->second = true;
-            else cfg.serverFallbacks = false;
+            else cfg.serverFallbacks = false;  // --no-fallbacks
             continue;
         }
         auto s = valued.find(arg);
@@ -427,6 +428,9 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     if (noRefine) cfg.refine = false;
     if (noFollowUp) cfg.followUp = false;
     if (cfg.webOnly) cfg.serve = true;
+    if (cfg.llm == LlmBackend::Anthropic && cfg.model.empty() && !cfg.showHelp) {
+        return std::unexpected("--llm anthropic needs a model: --model ID, or \"model\": \"ID\" in hey-computer.json");
+    }
     if (cfg.webPort <= 0 || cfg.webPort > 65535) return std::unexpected("--web-port must be 1 to 65535");
     if (cfg.imageSteps < 1 || cfg.imageSteps > 150) return std::unexpected("--image-steps must be 1 to 150");
     if (cfg.imageSize < 64 || cfg.imageSize > 2048 || cfg.imageSize % 64 != 0) {
@@ -493,7 +497,7 @@ std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_
         const std::string flag = "--" + key;
         if (value.is_boolean()) {
             // Options that default on are turned off with --no-<key>; the rest default off.
-            const bool defaultsOn = key == "chime" || key == "skills" || key == "fallbacks" || key == "open-image" || key == "barge-in" || key == "echo-cancel" || key == "refine" || key == "follow-up";
+            const bool defaultsOn = key == "chime" || key == "skills" || key == "open-image" || key == "barge-in" || key == "echo-cancel" || key == "refine" || key == "follow-up";
             if (value.get<bool>()) {
                 if (!defaultsOn) out.push_back(flag);
             } else if (defaultsOn) {

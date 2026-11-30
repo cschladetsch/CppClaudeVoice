@@ -62,10 +62,10 @@ struct Config {
 
     // Anthropic API (--llm anthropic)
     std::string apiKey;
-    std::string model = "anthropic-opus-5-5";
+    std::string model;  // --llm anthropic needs one: --model or "model" in hey-computer.json
     std::string effort = "low";
     int maxTokens = 16000;
-    bool serverFallbacks = true;
+    bool serverFallbacks = false;
 
     // Wake word and skills
     std::vector<std::string> wakeWords{"computer"};  // --wake-word / "wake-word" in hey-computer.json

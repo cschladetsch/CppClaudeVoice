@@ -3,7 +3,7 @@
     Builds CppComputerVoice (via b.ps1) and runs hey-computer.
 .DESCRIPTION
     Any arguments this script does not recognise are passed straight to
-    hey-computer, e.g. ./r.ps1 --text, ./r.ps1 --llm anthropic, ./r.ps1 -v --stt-model small.en
+    hey-computer, e.g. ./r.ps1 --text, ./r.ps1 --llm anthropic --model ID, ./r.ps1 -v --stt-model small.en
     (-v is forwarded as --verbose).
 .PARAMETER Preset
     CMake preset passed to b.ps1 (default clang).

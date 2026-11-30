@@ -26,12 +26,6 @@ void AnthropicClient::Remember(std::string_view userText, std::string_view reply
     TrimHistory(history_, options_.maxTurns);
 }
 
-bool AnthropicClient::SupportsServerFallbacks(std::string_view model) {
-    static constexpr std::array<std::string_view, 5> kModels{"anthropic-opus-5-5", "anthropic-opus-5", "anthropic-sonnet-5-5",
-                                                             "anthropic-fable-5-2", "anthropic-fable-5-1"};
-    return std::ranges::contains(kModels, model);
-}
-
 json AnthropicClient::BuildRequest() const {
     json body{
         {"model", options_.model},
@@ -40,7 +34,7 @@ json AnthropicClient::BuildRequest() const {
         {"output_config", {{"effort", options_.effort}}},
     };
     if (!options_.systemPrompt.empty()) body["system"] = options_.systemPrompt;
-    if (options_.serverFallbacks && SupportsServerFallbacks(options_.model)) body["fallbacks"] = "default";
+    if (options_.serverFallbacks) body["fallbacks"] = "default";  // only models that support it accept this
     return body;
 }
 
@@ -88,7 +82,7 @@ std::expected<AnthropicReply, std::string> AnthropicClient::Ask(std::string_view
         {"anthropic-version", std::string{kApiVersion}},
         {"content-type", "application/json"},
     };
-    if (options_.serverFallbacks && SupportsServerFallbacks(options_.model)) {
+    if (options_.serverFallbacks) {
         headers.push_back({"anthropic-beta", std::string{kFallbackBeta}});
     }
 

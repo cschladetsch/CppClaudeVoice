@@ -72,8 +72,9 @@ a `hey-computer.json` key.
 | `ollama-url` | `http://127.0.0.1:11434` | Ollama on another machine |
 | `ollama-ctx` | `8192` | Context window in tokens |
 | `think` | off | Let deepseek-r1 reason first: better on hard questions, slower to start |
-| `model`, `effort`, `max-tokens` | `anthropic-opus-5-5`, `low`, `16000` | Anthropic only |
-| `no-fallbacks` | off | Anthropic only: no server-side refusal fallbacks |
+| `model` | none | Anthropic only, and required with it: the model ID to use |
+| `effort`, `max-tokens` | `low`, `16000` | Anthropic only |
+| `fallbacks` | off | Anthropic only: ask for server-side refusal fallbacks (on models that support them) |
 | `refine` / `no-refine` | on | Tidy up mis-heard or loose requests with a local model ([how](architecture.md#tidying-up-what-it-heard)) |
 | `refine-model` | the `ollama-model` | A smaller, faster model for that, e.g. `qwen2.5:3b` |
 

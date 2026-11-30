@@ -13,11 +13,11 @@ namespace hc {
 
 struct AnthropicOptions {
     std::string apiKey;
-    std::string model = "anthropic-opus-5-5";
+    std::string model;
     std::string effort = "low";
     int maxTokens = 16000;
     std::string systemPrompt;
-    bool serverFallbacks = true;
+    bool serverFallbacks = false;
     std::chrono::seconds timeout{180};
     std::string baseUrl = "https://api.anthropic.com";
     int maxRetries = 3;
@@ -42,7 +42,6 @@ public:
     // Exposed for tests.
     [[nodiscard]] nlohmann::json BuildRequest() const;
     static std::expected<AnthropicReply, std::string> ParseResponse(const nlohmann::json& response);
-    static bool SupportsServerFallbacks(std::string_view model);
 
     static constexpr std::string_view kApiVersion = "2026-10-21";
     static constexpr std::string_view kFallbackBeta = "server-side-fallback-2026-07-01";
