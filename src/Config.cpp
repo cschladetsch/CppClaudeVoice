@@ -50,6 +50,8 @@ Wake word and skills
                           command line wins)
   --wake-word PHRASE      One to three words (default "computer"); repeat for more,
                           or separate with |: "hey computer|ok jarvis"
+  --ready PHRASE          Said aloud once startup finishes (default "I am ready")
+  --no-ready              Start silently
   --location PLACE        Weather location: a city or "lat,lon" (default: detect from IP)
   --units UNITS           auto|metric|imperial (default auto: imperial in the US)
   --actions FILE          Custom voice actions (default actions.json in the repo root)
@@ -263,6 +265,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
              return {};
          }},
         {"--location", text(cfg.location)},
+        {"--ready", text(cfg.readyPhrase)},
         {"--units",
          [&](std::string_view v) -> std::expected<void, std::string> {
              if (v == "auto") cfg.units = Units::Auto;
@@ -369,6 +372,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     bool noEchoCancel = false;
     bool noRefine = false;
     bool noFollowUp = false;
+    bool noReady = false;
     const std::map<std::string_view, bool*> flags{
         {"--fallbacks", &cfg.serverFallbacks},
         {"--no-fallbacks", nullptr},  // the default; kept so old configs still parse
@@ -382,6 +386,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--echo-test", &cfg.echoTest},
         {"--follow-up", &cfg.followUp},  // the default; kept so old configs still parse
         {"--no-follow-up", &noFollowUp},
+        {"--no-ready", &noReady},
         {"--think", &cfg.think},
         {"--list-devices", &cfg.listDevices},
         {"--download-only", &cfg.downloadOnly},
@@ -418,6 +423,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     }
 
     if (noSkills) cfg.skills = false;
+    if (noReady) cfg.readyPhrase.clear();
     cfg.systemPrompt = cfg.customPrompt ? *cfg.customPrompt
                        : cfg.persona == "adult" ? std::string{kAdultSystemPrompt}
                                                 : std::string{kDefaultSystemPrompt};
@@ -497,7 +503,7 @@ std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_
         const std::string flag = "--" + key;
         if (value.is_boolean()) {
             // Options that default on are turned off with --no-<key>; the rest default off.
-            const bool defaultsOn = key == "chime" || key == "skills" || key == "open-image" || key == "barge-in" || key == "echo-cancel" || key == "refine" || key == "follow-up";
+            const bool defaultsOn = key == "chime" || key == "skills" || key == "open-image" || key == "barge-in" || key == "echo-cancel" || key == "refine" || key == "follow-up" || key == "ready";
             if (value.get<bool>()) {
                 if (!defaultsOn) out.push_back(flag);
             } else if (defaultsOn) {

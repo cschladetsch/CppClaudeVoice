@@ -72,6 +72,27 @@ TEST(Config, ConversationOptions) {
     EXPECT_EQ(f->historyTurns, 6u);
 }
 
+TEST(Config, ReadyPhrase) {
+    auto d = Parse({});
+    ASSERT_TRUE(d) << d.error();
+    EXPECT_EQ(d->readyPhrase, "I am ready");
+    auto c = Parse({"--ready", "At your service"});
+    ASSERT_TRUE(c) << c.error();
+    EXPECT_EQ(c->readyPhrase, "At your service");
+    auto off = Parse({"--no-ready"});
+    ASSERT_TRUE(off) << off.error();
+    EXPECT_TRUE(off->readyPhrase.empty());
+
+    for (const char* json : {R"({"ready": false})", R"({"ready": ""})"}) {
+        auto fileArgs = hc::ConfigFileArgs(json);
+        ASSERT_TRUE(fileArgs) << fileArgs.error();
+        const std::vector<std::string_view> views(fileArgs->begin(), fileArgs->end());
+        auto f = hc::ParseCommandLine(views);
+        ASSERT_TRUE(f) << f.error();
+        EXPECT_TRUE(f->readyPhrase.empty()) << json;
+    }
+}
+
 TEST(Config, HelpAndPaths) {
     auto c = Parse({"-h", "--model-home", "/tmp/models", "--piper-exe=/opt/piper"});
     ASSERT_TRUE(c) << c.error();

@@ -85,6 +85,7 @@ a `hey-computer.json` key.
 | `wake-word` | `computer` | One to three words, matched by sound; a list for several |
 | `acks` | "Yes?", "I'm listening.", ... | Replies to a bare wake word (`none` = chime only) |
 | `chime` / `no-chime` | on | Rising chime on wake, falling on timeout |
+| `ready` / `no-ready` | `I am ready` | Said aloud once startup finishes and it starts listening (`false` or `""` = silent) |
 | `silence-ms` | `800` | Silence that ends the wake phrase |
 | `question-silence-ms` | `1500` | Silence that ends a question (raise it if you get cut off) |
 | `command-timeout` | `8` | Seconds to wait for a question after a bare wake word |

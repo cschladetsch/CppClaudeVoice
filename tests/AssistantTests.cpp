@@ -116,7 +116,8 @@ public:
     BlockingSpeech(const Script& script, const Clock::time_point& now) : script_(script), now_(now) {}
 
 protected:
-    std::expected<void, std::string> Render(const std::string&, const std::filesystem::path&) override {
+    std::expected<void, std::string> Render(const std::string& sentence, const std::filesystem::path&) override {
+        said.push_back(sentence);
         const auto start = now_;
         const auto realLimit = std::chrono::steady_clock::now() + milliseconds{300};
         while (!Interrupted() && !script_.Finished() && now_ - start < std::chrono::seconds{4} &&
@@ -125,6 +126,9 @@ protected:
         }
         return {};
     }
+
+public:
+    std::vector<std::string> said;
 
 private:
     const Script& script_;
@@ -142,6 +146,7 @@ struct Rig {
         hc::Config c;
         c.skills = false;  // everything goes to the fake LLM
         c.chime = false;   // no audio device in tests
+        c.readyPhrase.clear();
         return c;
     }();
 
@@ -161,6 +166,15 @@ TEST(Listening, WakePhraseAndQuestionInOneBreath) {
     Rig r;
     r.script.Say("hey computer what time is it", milliseconds{1800}).Pause(milliseconds{3000});
     EXPECT_EQ(r.Run(), std::vector<std::string>{"what time is it"});
+}
+
+TEST(Listening, SaysReadyAtStartupThenListens) {
+    Rig r;
+    r.config.readyPhrase = "I am ready";
+    r.script.Say("hey computer what time is it", milliseconds{1800}).Pause(milliseconds{3000});
+    EXPECT_EQ(r.Run(), std::vector<std::string>{"what time is it"});
+    ASSERT_FALSE(r.speech.said.empty());
+    EXPECT_EQ(r.speech.said.front(), "I am ready");
 }
 
 TEST(Listening, IgnoresSpeechWithoutTheWakePhrase) {

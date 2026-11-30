@@ -137,6 +137,16 @@ void Assistant::Run(const std::atomic<bool>& stop) {
     std::cout << std::format("Listening. Say \"{}\" followed by a question or command (Ctrl+C to quit).\n",
                              wake_.Primary().Display())
               << std::flush;
+    if (!config_.readyPhrase.empty()) {
+        std::cout << wake_.Primary().Name() << ": " << config_.readyPhrase << '\n' << std::flush;
+        {
+            std::scoped_lock lock{speakMutex_};
+            Emit({.type = "state", .text = "speaking"});
+            if (auto ok = speech_.Say(config_.readyPhrase); !ok) spdlog::warn("speech: {}", ok.error());
+        }
+        ears_->mic.Flush();  // don't transcribe our own voice
+        segmenter_.Reset();
+    }
     Enter(State::Idle);
     auto lastLevelLog = Now();
     while (!stop.load()) {

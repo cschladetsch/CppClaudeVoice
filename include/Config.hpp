@@ -97,6 +97,8 @@ struct Config {
     std::vector<std::string> acknowledgements{"Yes?", "I'm listening.", "Go ahead.", "What's up?",
                                               "I'm here.", "How can I help?", "Mm-hmm?"};
     bool chime = true;
+    // Said once at startup when the microphone loop starts; "" (or --no-ready) = silent
+    std::string readyPhrase = "I am ready";
 
     // Speech recognition
     std::string wakeModel = "tiny.en";
