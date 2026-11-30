@@ -66,7 +66,7 @@ constexpr std::array<Alias, 15> kApps{{
     {"clock", "clock", "the clock"},
 }};
 
-constexpr std::array<Alias, 14> kSites{{
+constexpr std::array<Alias, 13> kSites{{
     {"youtube", "https://www.youtube.com", "YouTube"},
     {"google", "https://www.google.com", "Google"},
     {"gmail", "https://mail.google.com", "Gmail"},
@@ -79,7 +79,6 @@ constexpr std::array<Alias, 14> kSites{{
     {"spotify", "https://open.spotify.com", "Spotify"},
     {"the news", "https://news.google.com", "Google News"},
     {"news", "https://news.google.com", "Google News"},
-    {"anthropic", "https://anthropic.ai", "Anthropic"},
     {"stack overflow", "https://stackoverflow.com", "Stack Overflow"},
 }};
 

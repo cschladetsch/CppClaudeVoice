@@ -30,7 +30,7 @@ flowchart LR
     Route -->|"routine, skill,<br/>or follow-up"| Skills["SkillSet<br/>32 skills + plugins"]
     Route -->|"nothing matched"| Refine["Refiner<br/>local model tidies the words"]
     Refine -->|"tidied"| Skills
-    Refine -->|"still nothing"| LLM["DeepSeek on Ollama<br/>or Anthropic"]
+    Refine -->|"still nothing"| LLM["DeepSeek on Ollama<br/>or Anthropic API"]
     Skills --> TTS["Piper TTS<br/>sentence by sentence"]
     LLM --> TTS
     TTS --> Spk["Speaker"]
@@ -465,7 +465,7 @@ without a reasoning mode reject `think`, so the client drops it and retries.
 At startup the app checks `/api/tags` and tells you to `ollama pull` a
 missing model.
 
-**Anthropic** (`--llm anthropic`, needs `ANTHROPIC_API_KEY`):
+**Anthropic API** (`--llm anthropic`, needs `ANTHROPIC_API_KEY`):
 
 ```json
 {

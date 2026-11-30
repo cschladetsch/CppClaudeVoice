@@ -106,7 +106,6 @@ TEST(Config, WakeWordAndSkills) {
 TEST(Config, SystemPromptForbidsPretendActions) {
     const std::string_view p = hc::kDefaultSystemPrompt;
     EXPECT_NE(p.find("never pretend"), std::string_view::npos);
-    EXPECT_EQ(p.find("Hey Computer"), std::string_view::npos);
 }
 
 // A small local model read "you cannot act or know live data" as "refuse

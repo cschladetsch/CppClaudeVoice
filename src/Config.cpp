@@ -36,7 +36,7 @@ DeepSeek (local, via Ollama - the same server CppLocalLlmCodeAssist uses)
   --ollama-ctx N          Context window in tokens (default 8192)
   --think                 Let deepseek-r1 reason before answering (slower)
 
-Anthropic (--llm anthropic; needs ANTHROPIC_API_KEY)
+Anthropic API (--llm anthropic; needs ANTHROPIC_API_KEY)
   --model ID              Anthropic model (default anthropic-opus-5-5)
   --effort LEVEL          low|medium|high|xhigh|max (default low, for snappy replies)
   --max-tokens N          Response token cap (default 16000)

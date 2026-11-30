@@ -59,7 +59,7 @@ struct Config {
     int ollamaContext = 8192;
     bool think = false;
 
-    // Anthropic (--llm anthropic)
+    // Anthropic API (--llm anthropic)
     std::string apiKey;
     std::string model = "anthropic-opus-5-5";
     std::string effort = "low";

@@ -44,10 +44,9 @@ struct KnownName {
     std::string_view name;
     std::initializer_list<std::string_view> aliases;
 };
-const std::array<KnownName, 2> kKnownNames{{
+const std::array<KnownName, 1> kKnownNames{{
     {"computer", {"computers", "compuer", "komputer", "compooter", "computa", "computah", "computor", "commuter",
                   "comepewter", "compewter", "comeputer", "computeher", "calmputer"}},
-    {"anthropic", {"claud", "clod", "cloud", "clawed", "clawd", "klaud", "klod", "anthropics", "clowd", "clode", "claudy"}},
 }};
 
 std::vector<std::string> SplitWords(std::string_view text) {
