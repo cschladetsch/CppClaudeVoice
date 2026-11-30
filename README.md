@@ -1,4 +1,4 @@
-# CppComputerVoice
+# CppComputerVoiceControl
 
 An always-on, Alexa-style voice assistant in C++23. Say **"Computer"** (or
 any wake phrase you choose), then ask a question or give a command: *"what's
