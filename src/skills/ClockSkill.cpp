@@ -10,6 +10,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "clock",
                    .description = "\"what time is it\", \"what's the date\"",
+                   .summary = "tell you the time and the date",
+                   .group = "Everyday",
                    .priority = 40,
                    .make = [](const SkillContext& c) { return std::make_unique<ClockSkill>(c.clock); }});
 

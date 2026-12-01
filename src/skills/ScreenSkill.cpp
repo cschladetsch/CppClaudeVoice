@@ -14,6 +14,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "screen",
                    .description = "\"take a screenshot\", \"what's on my screen\" (local vision model)",
+                   .summary = "take a screenshot or describe the screen",
+                   .group = "Your computer",
                    .priority = 75,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<ScreenSkill>(SystemDesktop(), c.config.imageDir.value_or(DefaultImageDir()),

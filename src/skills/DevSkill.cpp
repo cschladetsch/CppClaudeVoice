@@ -33,6 +33,8 @@ DevOptions OptionsFrom(const Config& c) {
 
 HC_REGISTER_SKILL({.name = "dev",
                    .description = "\"run the build\", \"git status\", \"what's failing in CI\", \"open the repo in VS Code\"",
+                   .summary = "run builds, git and check CI",
+                   .group = "Your computer",
                    .priority = 84,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<DevSkill>(

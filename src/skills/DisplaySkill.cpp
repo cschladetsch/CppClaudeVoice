@@ -13,6 +13,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "display",
                    .description = "brightness, dark mode, night light, \"extend the displays\"",
+                   .summary = "change the brightness and dark mode",
+                   .group = "Your computer",
                    .priority = 56,
                    .make = [](const SkillContext&) { return std::make_unique<DisplaySkill>(SystemDesktop()); }});
 

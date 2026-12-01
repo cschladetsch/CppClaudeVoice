@@ -25,6 +25,8 @@ constexpr std::array<std::string_view, 7> kWeekdaySpoken{"Sunday",   "Monday", "
 
 HC_REGISTER_SKILL({.name = "weather",
                    .description = "Open-Meteo forecasts: \"what's the weather\", \"will it rain in Paris tomorrow\"",
+                   .summary = "give you the weather forecast",
+                   .group = "Everyday",
                    .priority = 50,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<WeatherSkill>(

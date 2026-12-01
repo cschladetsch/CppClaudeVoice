@@ -31,6 +31,8 @@ void OpenImage(const fs::path& path) {
 
 HC_REGISTER_SKILL({.name = "image",
                    .description = "local image generation: \"draw a cat on a skateboard\", \"make a picture of ...\"",
+                   .summary = "draw pictures",
+                   .group = "News and pictures",
                    .priority = 80,
                    .make = [](const SkillContext& c) {
                        ImageSkill::OpenFn open;

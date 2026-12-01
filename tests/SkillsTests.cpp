@@ -138,10 +138,91 @@ TEST(TimerSkill, CancelAndEdgeCases) {
     EXPECT_FALSE(timers.Handle("what's the capital of France"));
 }
 
+namespace {
+bool Has(const std::optional<std::string>& s, std::string_view part) {
+    return s && s->find(part) != std::string::npos;
+}
+std::shared_ptr<const std::vector<hc::SkillListing>> SmallCatalog() {
+    return std::make_shared<const std::vector<hc::SkillListing>>(std::vector<hc::SkillListing>{
+        {.priority = 20, .name = "help", .description = "\"what can you do\""},
+        {.priority = 25,
+         .name = "calc",
+         .description = "sums: \"what's 17 times 23\", \"convert 5 miles to km\"",
+         .summary = "do sums",
+         .group = "Everyday"},
+        {.priority = 30,
+         .name = "timer",
+         .description = "timers: \"set a timer for 5 minutes\", \"remind me in 10 minutes to ...\"",
+         .summary = "set timers",
+         .group = "Everyday"},
+        {.priority = 62,
+         .name = "media",
+         .description = "play, pause, \"stop the music\", next",
+         .summary = "play, pause and skip music",
+         .group = "Music and sound"},
+        {.priority = 70, .name = "dice", .description = "\"roll a d20\"", .origin = "dice.dll", .group = "Plugins"},
+    });
+}
+}  // namespace
+
 TEST(HelpSkill, ListsAbilities) {
     hc::HelpSkill help;
-    ASSERT_TRUE(help.Handle("What can you do?"));
+    for (auto ask : {"Help", "help.", "What can you do?", "what can I say", "please help"}) {
+        EXPECT_TRUE(Has(help.Handle(ask), "Here's what I can do")) << ask;
+    }
     EXPECT_FALSE(help.Handle("help me write a poem"));
+    EXPECT_FALSE(help.Handle("help me with my essay"));
+    EXPECT_FALSE(help.Handle("what's the weather"));
+}
+
+TEST(HelpSkill, EveryBuiltInIsDescribed) {
+    for (const hc::SkillInfo* s : hc::SkillRegistry::All()) {
+        if (s->name == "help") continue;
+        EXPECT_FALSE(s->summary.empty()) << s->name << " has no spoken summary for help";
+        EXPECT_FALSE(s->group.empty()) << s->name << " has no help group";
+    }
+    const auto all = hc::HelpSkill{}.Overview();
+    for (auto part : {"Everyday:", "Music and sound:", "Your computer:", "set timers", "check share prices"}) {
+        EXPECT_NE(all.find(part), std::string::npos) << part;
+    }
+}
+
+TEST(HelpSkill, OverviewListsOnlyTheSessionsSkillsByGroup) {
+    hc::HelpSkill help{SmallCatalog()};
+    EXPECT_EQ(help.Overview(),
+              "Here's what I can do. Everyday: do sums and set timers. Music and sound: play, pause and skip music. "
+              "Plugins: dice. Say help with a topic, like help with timers, to hear what to say. For anything "
+              "else, just ask me.");
+}
+
+TEST(HelpSkill, ExamplesForATopic) {
+    hc::HelpSkill help{SmallCatalog()};
+    EXPECT_EQ(help.Handle("help with timers"), "To set timers, say set a timer for 5 minutes.");
+    EXPECT_EQ(help.Handle("Help me with the timer, please"), "To set timers, say set a timer for 5 minutes.");
+    EXPECT_EQ(help.Handle("how do I use the calculator"),
+              "To do sums, say what's 17 times 23 or convert 5 miles to km.");
+    EXPECT_EQ(help.Handle("help dice"), "To use dice, say roll a d20.");
+    EXPECT_EQ(help.Handle("what can I say about music"),
+              "For music and sound, I can play, pause and skip music. Say help with one of those to hear what to "
+              "say.");
+    EXPECT_FALSE(help.Handle("help with my homework"));     // left to the LLM
+    EXPECT_FALSE(help.Handle("how do I use git rebase"));   // not every word is a skill's
+}
+
+TEST(HelpSkill, ExamplePhrases) {
+    EXPECT_EQ(hc::ExamplePhrases("x: \"a b\", \"c ...\", \"d\" (e)"), (std::vector<std::string>{"a b", "d"}));
+    EXPECT_TRUE(hc::ExamplePhrases("no quotes").empty());
+}
+
+TEST(HelpSkill, BuildSkillsHandsItTheSessionsCatalog) {
+    hc::Config c;
+    c.onlySkills = {"help", "timer"};
+    c.pluginDir = std::filesystem::path{"no-such-plugin-dir"};
+    auto set = hc::BuildSkills(c, [](const std::string&) -> std::expected<std::string, std::string> { return ""; });
+    const auto said = set.Handle("help");
+    ASSERT_TRUE(said);
+    EXPECT_NE(said->find("set timers"), std::string::npos);
+    EXPECT_EQ(said->find("weather"), std::string::npos);  // disabled skills aren't offered
 }
 
 namespace {

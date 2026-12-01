@@ -46,7 +46,7 @@ result when it is ready, through `ISkill::Poll`.
 |---:|---|---|---|
 | 10 | `actions` | your own phrases from `actions.json` | [`actions.json`](configuration.md#your-own-actions-actionsjson) |
 | 12 | `dictation` | "type this: see you at eight", "type hello world", "press enter" | |
-| 20 | `help` | "what can you do" | |
+| 20 | `help` | "help", "what can you do" (every enabled skill, by group), "help with timers", "what can I say about music" (example phrases) | |
 | 22 | `translate` | "how do you say thank you in Japanese", "translate where is the station into French", "what's goodbye in Spanish" | `voices.<lang>` |
 | 25 | `calc` | "what's 17 times 23", "15 percent of 80", "square root of 2", "convert 5 miles to kilometres", "100 fahrenheit in celsius" | |
 | 28 | `focus` | "focus for 25 minutes", "start a pomodoro", "how long is left", "stop focusing" | `focus.minutes`, `.break`, `.mute`, `.pause-notifications` |

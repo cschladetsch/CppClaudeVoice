@@ -15,6 +15,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "notes",
                    .description = "\"note that ...\", \"read my notes\" (a markdown file)",
+                   .summary = "take notes and read them back",
+                   .group = "Everyday",
                    .priority = 35,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<NotesSkill>(c.config.notesFile.value_or(DefaultNotesFile()), c.clock);

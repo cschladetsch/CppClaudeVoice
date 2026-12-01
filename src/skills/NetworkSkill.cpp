@@ -13,6 +13,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "network",
                    .description = "\"am I online\", \"turn Wi-Fi off\", \"run a speed test\", \"what's my public IP\"",
+                   .summary = "check the network and Wi-Fi",
+                   .group = "Your computer",
                    .priority = 44,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<NetworkSkill>(SystemDesktop(), c.fetch, MeasureDownloadSpeed);

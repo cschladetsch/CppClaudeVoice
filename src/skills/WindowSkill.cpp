@@ -11,6 +11,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "windows",
                    .description = "\"minimise everything\", \"switch to Chrome\", \"close Notepad\"",
+                   .summary = "switch between, minimise or close windows",
+                   .group = "Your computer",
                    .priority = 85,
                    .make = [](const SkillContext&) { return std::make_unique<WindowSkill>(SystemDesktop()); }});
 

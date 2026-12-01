@@ -20,6 +20,7 @@ namespace hc {
 
 std::string Usage() {
     return R"(hey-computer - say "Computer", then ask a question or give a command.
+Say "Computer, help" to hear what it can do, or "Computer, help with timers" for examples.
 
 Usage: hey-computer [options]
 

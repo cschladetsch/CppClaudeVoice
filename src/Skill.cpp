@@ -21,6 +21,16 @@ std::vector<SkillInfo>& Registry() {
 
 }  // namespace
 
+SkillListing BuiltInListing(const SkillInfo& info, bool enabled) {
+    return {.priority = info.priority,
+            .name = info.name,
+            .description = info.description,
+            .origin = "built-in",
+            .enabled = enabled,
+            .summary = info.summary,
+            .group = info.group};
+}
+
 bool SkillRegistry::Add(SkillInfo info) {
     Registry().push_back(std::move(info));
     return true;
@@ -105,10 +115,15 @@ bool SkillEnabled(const Config& config, std::string_view name) {
 SkillSet BuildSkills(const Config& config, FetchFn fetch, ClockSource clock) {
     SkillSet set;
     if (!config.skills) return set;
-    const SkillContext ctx{.config = config, .fetch = std::move(fetch), .clock = std::move(clock)};
+    auto catalog = std::make_shared<std::vector<SkillListing>>();
+    const SkillContext ctx{
+        .config = config, .fetch = std::move(fetch), .clock = std::move(clock), .catalog = catalog};
     for (const SkillInfo* info : SkillRegistry::All()) {
         if (!SkillEnabled(config, info->name)) continue;
-        if (auto skill = info->make(ctx)) set.Add(std::move(skill), info->priority);
+        if (auto skill = info->make(ctx)) {
+            set.Add(std::move(skill), info->priority);
+            catalog->push_back(BuiltInListing(*info, true));
+        }
     }
     for (auto& plugin : LoadPlugins(config.pluginDir.value_or(DefaultPluginDir()), config)) {
         if (!SkillEnabled(config, plugin.name)) continue;
@@ -117,8 +132,14 @@ SkillSet BuildSkills(const Config& config, FetchFn fetch, ClockSource clock) {
             continue;
         }
         spdlog::info("plugin: {} ({})", plugin.name, plugin.file.filename().string());
+        catalog->push_back({.priority = plugin.priority,
+                            .name = plugin.name,
+                            .description = plugin.description,
+                            .origin = plugin.file.filename().string(),
+                            .group = "Plugins"});
         set.Add(std::move(plugin.skill), plugin.priority);
     }
+    std::ranges::stable_sort(*catalog, {}, &SkillListing::priority);
     spdlog::debug("skills: {}", [&] {
         std::string s;
         for (const auto& n : set.Names()) s += (s.empty() ? "" : ", ") + n;
@@ -130,10 +151,15 @@ SkillSet BuildSkills(const Config& config, FetchFn fetch, ClockSource clock) {
 std::vector<SkillListing> ListSkills(const Config& config) {
     std::vector<SkillListing> rows;
     for (const SkillInfo* s : SkillRegistry::All()) {
-        rows.push_back({s->priority, s->name, s->description, "built-in", SkillEnabled(config, s->name)});
+        rows.push_back(BuiltInListing(*s, SkillEnabled(config, s->name)));
     }
     for (const auto& p : LoadPlugins(config.pluginDir.value_or(DefaultPluginDir()), config)) {
-        rows.push_back({p.priority, p.name, p.description, p.file.filename().string(), SkillEnabled(config, p.name)});
+        rows.push_back({.priority = p.priority,
+                        .name = p.name,
+                        .description = p.description,
+                        .origin = p.file.filename().string(),
+                        .enabled = SkillEnabled(config, p.name),
+                        .group = "Plugins"});
     }
     std::ranges::stable_sort(rows, {}, &SkillListing::priority);
     return rows;

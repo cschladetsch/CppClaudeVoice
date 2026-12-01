@@ -13,6 +13,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "sysinfo",
                    .description = "battery, CPU, memory, disk space, IP address: \"how much battery is left\"",
+                   .summary = "check the battery, memory and disk space",
+                   .group = "Your computer",
                    .priority = 45,
                    .make = [](const SkillContext&) { return std::make_unique<SystemInfoSkill>(SystemDesktop()); }});
 

@@ -23,6 +23,8 @@ namespace chr = std::chrono;
 
 HC_REGISTER_SKILL({.name = "calendar",
                    .description = "\"what's on today\", \"what's my next meeting\" (Google Calendar or iCal links)",
+                   .summary = "read your calendar",
+                   .group = "Everyday",
                    .priority = 47,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<CalendarSkill>(OAuthToken{*OAuthFor(c.config, "google"), c.web},
@@ -31,6 +33,8 @@ HC_REGISTER_SKILL({.name = "calendar",
 
 HC_REGISTER_SKILL({.name = "email",
                    .description = "\"any new email\", \"read my latest email\", \"emails from ...\" (Gmail)",
+                   .summary = "check your email",
+                   .group = "Everyday",
                    .priority = 48,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<EmailSkill>(OAuthToken{*OAuthFor(c.config, "google"), c.web}, c.web);

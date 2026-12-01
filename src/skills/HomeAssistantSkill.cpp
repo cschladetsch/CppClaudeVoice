@@ -19,6 +19,8 @@ using nlohmann::json;
 
 HC_REGISTER_SKILL({.name = "home",
                    .description = "Home Assistant: \"turn on the kitchen light\", \"dim the lamp\", \"is the porch light on\"",
+                   .summary = "control your lights and switches with Home Assistant",
+                   .group = "Smart home",
                    .priority = 49,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<HomeAssistantSkill>(Setting(c.config, "home-assistant.url"),

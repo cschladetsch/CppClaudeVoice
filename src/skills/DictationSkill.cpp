@@ -12,6 +12,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "dictation",
                    .description = "\"type this: ...\" into the focused window, \"press enter\"",
+                   .summary = "type what you say",
+                   .group = "Your computer",
                    .priority = 12,
                    .make = [](const SkillContext&) { return std::make_unique<DictationSkill>(SystemDesktop()); }});
 

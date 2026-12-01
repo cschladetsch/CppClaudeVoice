@@ -13,6 +13,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "findfile",
                    .description = "\"find the file budget\": an Explorer search by file name",
+                   .summary = "find files",
+                   .group = "Your computer",
                    .priority = 86,
                    .make = [](const SkillContext&) { return std::make_unique<FileSearchSkill>(SystemDesktop(), HomeDir()); }});
 

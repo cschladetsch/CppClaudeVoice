@@ -14,6 +14,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "calc",
                    .description = "exact sums and unit conversions: \"what's 17 times 23\", \"convert 5 miles to km\"",
+                   .summary = "do sums and unit conversions",
+                   .group = "Everyday",
                    .priority = 25,
                    .make = [](const SkillContext&) { return std::make_unique<CalcSkill>(); }});
 

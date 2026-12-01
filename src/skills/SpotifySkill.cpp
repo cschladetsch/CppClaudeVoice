@@ -16,6 +16,8 @@ using nlohmann::json;
 
 HC_REGISTER_SKILL({.name = "spotify",
                    .description = "\"play some jazz\", \"play my Discover Weekly\", \"play songs by ...\" (Spotify)",
+                   .summary = "play music from Spotify",
+                   .group = "Music and sound",
                    .priority = 61,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<SpotifySkill>(OAuthToken{*OAuthFor(c.config, "spotify"), c.web}, c.web,

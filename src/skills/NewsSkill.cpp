@@ -17,6 +17,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "news",
                    .description = "\"what's the news\", \"headlines\", \"news about ...\" (Google News or your RSS feed)",
+                   .summary = "read the news headlines",
+                   .group = "News and pictures",
                    .priority = 52,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<NewsSkill>(
@@ -27,6 +29,8 @@ HC_REGISTER_SKILL({.name = "news",
 
 HC_REGISTER_SKILL({.name = "stocks",
                    .description = "\"how's the ASX today\", \"Apple's share price\", \"how's bitcoin\" (Yahoo Finance)",
+                   .summary = "check share prices",
+                   .group = "News and pictures",
                    .priority = 53,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<StocksSkill>(c.fetch, Setting(c.config, "stocks.default", "^AXJO"));

@@ -11,6 +11,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "clipboard",
                    .description = "\"read my clipboard\", \"summarise the clipboard\"",
+                   .summary = "read or summarise the clipboard",
+                   .group = "Your computer",
                    .priority = 64,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<ClipboardSkill>(SystemDesktop(), OllamaAsk(c.config, c.config.ollamaModel));

@@ -13,6 +13,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "alarm",
                    .description = "alarms and reminders at a time: \"set an alarm for 7 am\", \"remind me at 5 pm to ...\"",
+                   .summary = "set alarms and reminders",
+                   .group = "Everyday",
                    .priority = 29,
                    .make = [](const SkillContext& c) { return std::make_unique<AlarmSkill>(SystemDesktop(), c.clock); }});
 

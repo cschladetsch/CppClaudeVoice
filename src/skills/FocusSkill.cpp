@@ -13,6 +13,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "focus",
                    .description = "\"focus for 25 minutes\", \"start a pomodoro\": mutes other apps and notifications",
+                   .summary = "run a focus session",
+                   .group = "Everyday",
                    .priority = 28,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<FocusSkill>(

@@ -18,6 +18,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "sleep",
                    .description = "puts the computer to sleep: \"sleep\", \"put the computer to sleep\"",
+                   .summary = "put the computer to sleep",
+                   .group = "Your computer",
                    .priority = 55,
                    .make = [](const SkillContext&) {
                        return std::make_unique<SleepSkill>(SuspendComputer, std::chrono::milliseconds{3000});

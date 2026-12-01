@@ -15,6 +15,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "media",
                    .description = "play, pause, \"stop the music\", next, previous, \"what's playing\"",
+                   .summary = "play, pause and skip music",
+                   .group = "Music and sound",
                    .priority = 62,
                    .make = [](const SkillContext&) { return std::make_unique<MediaSkill>(SystemDesktop()); }});
 

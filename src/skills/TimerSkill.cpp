@@ -11,6 +11,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "timer",
                    .description = "timers and reminders: \"set a timer for 5 minutes\", \"remind me in 10 minutes to ...\"",
+                   .summary = "set timers",
+                   .group = "Everyday",
                    .priority = 30,
                    .make = [](const SkillContext& c) { return std::make_unique<TimerSkill>(c.clock); }});
 

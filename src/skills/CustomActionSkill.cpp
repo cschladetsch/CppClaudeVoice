@@ -25,6 +25,8 @@ std::string Substitute(std::string text, std::string_view value) {
 
 HC_REGISTER_SKILL({.name = "actions",
                    .description = "your own phrases -> PowerShell, from actions.json in the repo root",
+                   .summary = "run your own custom commands",
+                   .group = "Your computer",
                    .priority = 10,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<CustomActionSkill>(c.config.actionsFile.value_or(DefaultActionsFile()));

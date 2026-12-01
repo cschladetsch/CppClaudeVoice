@@ -14,6 +14,8 @@ using namespace std::chrono_literals;
 
 HC_REGISTER_SKILL({.name = "power",
                    .description = "lock, shut down, restart (confirmed first), \"sleep in 30 minutes\"",
+                   .summary = "lock, restart or shut down the computer",
+                   .group = "Your computer",
                    .priority = 54,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<PowerSkill>(SystemDesktop(), SuspendComputer, c.clock, 3000ms);

@@ -12,6 +12,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "read",
                    .description = "\"read this\" (the selection), \"read this page\" (the browser's page)",
+                   .summary = "read the selection or a web page aloud",
+                   .group = "Your computer",
                    .priority = 63,
                    .make = [](const SkillContext& c) { return std::make_unique<ReadAloudSkill>(SystemDesktop(), c.fetch); }});
 

@@ -14,6 +14,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "translate",
                    .description = "\"how do you say thank you in Japanese\", \"translate ... into French\"",
+                   .summary = "translate words and phrases",
+                   .group = "Everyday",
                    .priority = 22,
                    .make = [](const SkillContext& c) {
                        return std::make_unique<TranslateSkill>(OllamaAsk(c.config, c.config.ollamaModel));

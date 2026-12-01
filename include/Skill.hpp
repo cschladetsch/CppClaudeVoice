@@ -58,18 +58,35 @@ struct ClockSource {
     static ClockSource System();
 };
 
+/// One row of --list-skills: every built-in skill and plugin, on or off.
+struct SkillListing {
+    int priority = 50;
+    std::string name;
+    std::string description;
+    std::string origin;  // "built-in" or the plugin's file name
+    bool enabled = true;
+    std::string summary{};  // spoken by "help": "set timers" (empty: not listed)
+    std::string group{};    // spoken by "help": "Everyday", "Your computer", ...
+};
+
 /// What a skill factory gets to build its skill from.
 struct SkillContext {
     const Config& config;
     FetchFn fetch;
     ClockSource clock;
     WebFn web = DefaultWeb();
+    /// Every enabled skill of the session, built-ins and plugins, in priority
+    /// order. Filled by BuildSkills once all skills are made (so the help skill
+    /// can describe the plugins too); null outside BuildSkills.
+    std::shared_ptr<const std::vector<SkillListing>> catalog;
 };
 
 /// Built-in skill kinds, populated by HC_REGISTER_SKILL at static-init time.
 struct SkillInfo {
     std::string name;         // used by --skills / --disable-skills
-    std::string description;  // shown by --list-skills
+    std::string description;  // shown by --list-skills; its "quoted phrases" are spoken by "help with ..."
+    std::string summary{};    // what "help" says it does, finishing "I can ...": "set timers"
+    std::string group{};      // where "help" lists it: "Everyday", "Music and sound", ...
     int priority = 50;        // lower runs first
     std::function<std::unique_ptr<ISkill>(const SkillContext&)> make;
 };
@@ -116,14 +133,8 @@ SkillSet BuildSkills(const Config& config, FetchFn fetch = DefaultFetch(), Clock
 /// For --list-skills: built-ins and plugins, with priority and on/off.
 std::string DescribeSkills(const Config& config);
 
-/// One row of --list-skills: every built-in skill and plugin, on or off.
-struct SkillListing {
-    int priority = 50;
-    std::string name;
-    std::string description;
-    std::string origin;  // "built-in" or the plugin's file name
-    bool enabled = true;
-};
+/// A built-in skill as a listing row.
+SkillListing BuiltInListing(const SkillInfo& info, bool enabled);
 /// In the order they are asked (lower priority first). Loads the plugins to read them.
 std::vector<SkillListing> ListSkills(const Config& config);
 

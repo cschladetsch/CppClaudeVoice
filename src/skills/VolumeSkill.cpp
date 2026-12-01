@@ -13,6 +13,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "volume",
                    .description = "\"set the volume to 3\", \"louder\", \"mute\", \"what's the volume\"",
+                   .summary = "change the volume or mute other apps",
+                   .group = "Music and sound",
                    .priority = 60,
                    .make = [](const SkillContext&) { return std::make_unique<VolumeSkill>(MakeSystemVolume()); }});
 
