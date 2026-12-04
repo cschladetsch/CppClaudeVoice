@@ -22,6 +22,8 @@ public:
     [[nodiscard]] std::filesystem::path Home() const;
 
     std::expected<std::filesystem::path, std::string> EnsureWhisper(std::string_view name);
+    /// The Silero voice detector for whisper.cpp ("silero-v6.2.0"), 1 MB.
+    std::expected<std::filesystem::path, std::string> EnsureVad(std::string_view name);
 
     struct PiperVoice {
         std::filesystem::path model;
@@ -34,6 +36,7 @@ public:
 
     // URL builders, exposed for tests.
     static std::string WhisperUrl(std::string_view name);
+    static std::string VadUrl(std::string_view name);
     static std::expected<std::string, std::string> PiperVoiceUrl(std::string_view voice);
 
     /// Newer voice configs on Hugging Face add multi-codepoint phoneme keys

@@ -81,6 +81,14 @@ std::string ModelManager::WhisperUrl(std::string_view name) {
     return std::format("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{}.bin", name);
 }
 
+std::string ModelManager::VadUrl(std::string_view name) {
+    return std::format("https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-{}.bin", name);
+}
+
+std::expected<fs::path, std::string> ModelManager::EnsureVad(std::string_view name) {
+    return EnsureFile("whisper", std::format("ggml-{}.bin", name), VadUrl(name));
+}
+
 std::expected<std::string, std::string> ModelManager::PiperVoiceUrl(std::string_view voice) {
     // <locale>-<speaker>-<quality>, e.g. en_US-lessac-medium,
     // en_GB-northern_english_male-medium.

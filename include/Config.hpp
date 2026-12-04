@@ -86,6 +86,9 @@ struct Config {
     std::string imageBuild = "auto";    // sd.cpp release build: auto, cpu, vulkan, cuda12, rocm
     int imageSteps = 1;                 // SD-Turbo needs just one
     int imageSize = 512;
+    bool silero = true;                         // --no-silero: no voice check before whisper hears an utterance
+    float sileroThreshold = 0.5f;               // Silero speech probability that counts as voice
+    std::string sileroModel = "silero-v6.2.0";  // <model home>/whisper/ggml-<name>.bin
     bool refine = true;       // tidy up what was heard with a local model before acting on it
     std::string refineModel;  // --refine-model; "" = the --ollama-model
     std::optional<std::filesystem::path> notesFile;  // default ~/Documents/HeyComputer/notes.md

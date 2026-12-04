@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <thread>
@@ -151,11 +152,12 @@ struct Rig {
     }();
 
     hc::Assistant::RefineFn refine;
+    hc::VoiceDetector* vad = nullptr;
 
     std::vector<std::string> Run() {
         const std::atomic<bool> stop{false};
         hc::Assistant assistant{config, llm, skills, speech,
-                                hc::Assistant::Ears{.mic = script, .wake = stt, .stt = stt, .now = [this] { return now; }}};
+                                hc::Assistant::Ears{.mic = script, .wake = stt, .stt = stt, .now = [this] { return now; }, .vad = vad}};
         if (refine) assistant.SetRefiner(refine);
         assistant.Run(stop);
         return llm.asked;
@@ -570,3 +572,40 @@ TEST(Conversation, Phrases) {
 }
 
 }  // namespace
+
+namespace {
+
+/// "Hears" a voice only in the phrases it is told are spoken.
+class FakeVad final : public hc::VoiceDetector {
+public:
+    FakeVad(const Script& script, std::vector<std::string> voiced) : script_(script), voiced_(std::move(voiced)) {}
+    std::expected<bool, std::string> HasSpeech(std::span<const float> pcm) override {
+        ++asked;
+        const std::string heard = script_.Hear(pcm);
+        return std::ranges::any_of(voiced_, [&](const std::string& v) { return heard.find(v) != std::string::npos; });
+    }
+    int asked = 0;
+
+private:
+    const Script& script_;
+    std::vector<std::string> voiced_;
+};
+
+}  // namespace
+
+TEST(VoiceDetection, NoiseNeverReachesWhisper) {
+    Rig rig;
+    rig.script.Say("computer the telly", milliseconds{1500}).Pause(milliseconds{2000});
+    rig.script.Say("computer what time is it", milliseconds{1500}).Pause(milliseconds{2000});
+    FakeVad vad{rig.script, {"what time"}};
+    rig.vad = &vad;
+    EXPECT_EQ(rig.Run(), std::vector<std::string>{"what time is it"});
+    EXPECT_EQ(vad.asked, 2);
+}
+
+TEST(VoiceDetection, EnoughSpeech) {
+    const std::array<float, 8> probs{0.1f, 0.6f, 0.7f, 0.2f, 0.9f, 0.5f, 0.4f, 0.0f};
+    EXPECT_TRUE(hc::EnoughSpeech(probs, 0.5f, 4));
+    EXPECT_FALSE(hc::EnoughSpeech(probs, 0.5f, 5));
+    EXPECT_FALSE(hc::EnoughSpeech({}, 0.5f, 1));
+}

@@ -8,6 +8,7 @@
 #include <string_view>
 
 struct whisper_context;
+struct whisper_vad_context;
 
 namespace hc {
 
@@ -40,6 +41,36 @@ private:
     whisper_context* ctx_;
     int threads_;
 };
+
+/// Says whether audio holds a voice at all, before the (much dearer)
+/// transcriber is asked what it says.
+class VoiceDetector {
+public:
+    virtual ~VoiceDetector() = default;
+    virtual std::expected<bool, std::string> HasSpeech(std::span<const float> pcm) = 0;
+};
+
+/// Silero VAD through whisper.cpp: a 1 MB model that takes about a
+/// millisecond per 32 ms of audio, so it can run on every burst of sound.
+class SileroVad final : public VoiceDetector {
+public:
+    static std::expected<std::unique_ptr<SileroVad>, std::string> Load(const std::filesystem::path& model,
+                                                                       float threshold);
+    ~SileroVad() override;
+    SileroVad(const SileroVad&) = delete;
+    SileroVad& operator=(const SileroVad&) = delete;
+
+    std::expected<bool, std::string> HasSpeech(std::span<const float> pcm) override;
+
+private:
+    SileroVad(whisper_vad_context* ctx, float threshold) : ctx_(ctx), threshold_(threshold) {}
+    whisper_vad_context* ctx_;
+    float threshold_;
+};
+
+/// The decision itself, from Silero's per-frame (32 ms) speech
+/// probabilities: at least minFrames frames at or over threshold.
+bool EnoughSpeech(std::span<const float> probs, float threshold, std::size_t minFrames);
 
 /// Removes whisper's non-speech annotations such as "[BLANK_AUDIO]" or "(music)".
 std::string CleanTranscript(std::string_view raw);

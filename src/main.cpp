@@ -149,11 +149,21 @@ int main(int argc, char** argv) {
 
     // Models first, so --download-only works without an API key or microphone.
     std::unique_ptr<hc::Transcriber> wake, stt;
+    std::unique_ptr<hc::SileroVad> vad;
     if ((!config.textMode && !config.webOnly) || config.downloadOnly) {
         auto sttPath = models.EnsureWhisper(config.sttModel);
         if (!sttPath) return Fail(sttPath.error());
         auto wakePath = models.EnsureWhisper(config.wakeModel);
         if (!wakePath) return Fail(wakePath.error());
+        if (config.silero) {
+            // Optional: without it every burst of sound goes to whisper, as before.
+            if (auto vadPath = models.EnsureVad(config.sileroModel); !vadPath) {
+                spdlog::warn("voice detection off: {}", vadPath.error());
+            } else if (!config.downloadOnly) {
+                if (auto v = hc::SileroVad::Load(*vadPath, config.sileroThreshold); v) vad = std::move(*v);
+                else spdlog::warn("voice detection off: {}", v.error());
+            }
+        }
 
         if (!config.downloadOnly) {
             auto s = hc::Transcriber::Load(*sttPath, config.threads);
@@ -237,7 +247,7 @@ int main(int argc, char** argv) {
         }
         hc::Transcriber& wakeModel = wake ? *wake : *stt;
         hc::Assistant assistant{config, **llm, skills, voice,
-                                hc::Assistant::Ears{.mic = *source, .wake = wakeModel, .stt = *stt, .now = {}}};
+                                hc::Assistant::Ears{.mic = *source, .wake = wakeModel, .stt = *stt, .now = {}, .vad = vad.get()}};
         assistant.SetRefiner(refine);
         if (!serve(assistant, "voice")) return 1;
         assistant.Run(g_stop);

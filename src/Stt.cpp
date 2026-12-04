@@ -72,6 +72,35 @@ std::expected<std::string, std::string> Transcriber::Transcribe(std::span<const 
     return CleanTranscript(text);
 }
 
+bool EnoughSpeech(std::span<const float> probs, float threshold, std::size_t minFrames) {
+    const auto voiced = std::ranges::count_if(probs, [threshold](float p) { return p >= threshold; });
+    return static_cast<std::size_t>(voiced) >= minFrames;
+}
+
+std::expected<std::unique_ptr<SileroVad>, std::string> SileroVad::Load(const std::filesystem::path& model,
+                                                                       float threshold) {
+    whisper_vad_context_params params = whisper_vad_default_context_params();
+    params.n_threads = 1;  // tiny model: more threads only add overhead
+    params.use_gpu = false;
+    whisper_vad_context* ctx = whisper_vad_init_from_file_with_params(model.string().c_str(), params);
+    if (ctx == nullptr) return std::unexpected(std::format("cannot load the voice detector {}", model.string()));
+    return std::unique_ptr<SileroVad>{new SileroVad(ctx, threshold)};
+}
+
+SileroVad::~SileroVad() { whisper_vad_free(ctx_); }
+
+std::expected<bool, std::string> SileroVad::HasSpeech(std::span<const float> pcm) {
+    if (pcm.empty()) return false;
+    if (!whisper_vad_detect_speech(ctx_, pcm.data(), static_cast<int>(pcm.size()))) {
+        return std::unexpected("whisper_vad_detect_speech failed");
+    }
+    const int n = whisper_vad_n_probs(ctx_);
+    const float* probs = whisper_vad_probs(ctx_);
+    if (n <= 0 || probs == nullptr) return false;
+    // About 160 ms of voice: "Computer" alone is longer than that, a door or a cough's voiced part rarely is.
+    return EnoughSpeech({probs, static_cast<std::size_t>(n)}, threshold_, 5);
+}
+
 std::string CleanTranscript(std::string_view raw) {
     std::string out;
     out.reserve(raw.size());

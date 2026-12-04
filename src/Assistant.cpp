@@ -235,6 +235,18 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
         return;
     }
 
+    // Noise, music without singing, a door: not worth asking whisper about.
+    // (A question already under way is never cut short, though.)
+    if (ears_->vad) {
+        if (auto voiced = ears_->vad->HasSpeech(pcm); voiced && !*voiced) {
+            spdlog::debug("no voice in {:.1f}s of sound; ignored", seconds);
+            ++skippedNoise_;
+            return;
+        } else if (!voiced) {
+            spdlog::debug("voice detector: {}", voiced.error());
+        }
+    }
+
     if (state_ == State::AwaitQuestion) {
         const std::string question = Question(pcm);
         spdlog::debug("{} ({:.1f}s): '{}'", followUpWindow_ ? "follow-up" : "question", seconds, question);

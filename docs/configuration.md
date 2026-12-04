@@ -95,6 +95,8 @@ a `hey-computer.json` key.
 | `echo-cancel` / `no-echo-cancel` | on (Windows) | Cancel what the PC plays out of the microphone |
 | `device`, `list-devices` | default mic | Pick a microphone (turns echo cancellation off) |
 | `vad-threshold` | adaptive | Fixed RMS speech threshold for a noisy room, e.g. `0.02` |
+| `silero` / `no-silero` | on | Check each burst of sound for a voice (Silero VAD) before whisper hears it ([how](architecture.md#audio-in)) |
+| `silero-threshold` | `0.5` | Silero speech probability that counts as a voice; lower it if quiet speech is missed |
 | `wake-model`, `stt-model` | `tiny.en`, `base.en` | Whisper models; `small.en` is more accurate |
 | `threads` | auto | Whisper threads |
 | `skills`, `disable-skills`, `no-skills` | all on | Choose skills ([names](skills.md#every-skill)) |

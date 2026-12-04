@@ -95,10 +95,22 @@ flowchart TB
     Other --> Src
     Src --> Seg["Segmenter<br/>adaptive noise floor,<br/>pre-roll, hangover"]
     Seg -->|"utterance ends after<br/>--silence-ms (800) idle,<br/>--question-silence-ms (1500) mid-question"| Utt["utterance PCM"]
-    Utt --> Wake["tiny.en on the first 2.5 s<br/>WakeWordMatcher (by sound)"]
+    Utt --> Vad{"Silero VAD<br/>a voice in it?"}
+    Vad -->|"no: noise, music, a door"| Drop
+    Vad -->|yes| Wake["tiny.en on the first 2.5 s<br/>WakeWordMatcher (by sound)"]
     Wake -->|"wake phrase found"| Base["base.en on the whole utterance"]
     Wake -->|"no wake phrase"| Drop["ignored"]
 ```
+
+The energy segmenter passes on anything loud: the TV, music, a door, typing.
+Before whisper is asked about it, the **Silero** voice detector (a 1 MB
+model that whisper.cpp runs, `ggml-silero-v6.2.0.bin` in the shared model
+folder) checks for a voice: at least about 160 ms of 32 ms frames with a
+speech probability of `--silero-threshold` (0.5) or more. That costs about
+a millisecond per second of audio, where `tiny.en` costs hundreds, and it
+cuts false wakes. A question already under way is never dropped this way.
+`--no-silero` turns it off; if the model can't be downloaded or loaded, the
+app says so and carries on without it.
 
 The wake phrase is matched by sound rather than spelling: each word is
 reduced to a rough consonant skeleton ("computer", "compuer" and "come

@@ -93,6 +93,9 @@ Speech recognition (whisper.cpp)
                           keeps listening, so you can just carry on ("and tomorrow?");
                           "thanks" or silence ends that
   --follow-up-seconds S   How long it keeps listening after a reply (default 10)
+  --no-silero             Give every burst of sound to whisper. Normally Silero voice detection
+                          (a 1 MB model) skips noise, music without singing and clicks first
+  --silero-threshold P    Silero speech probability that counts as voice (default 0.5)
   --no-refine             Act on exactly what whisper heard. Normally a local model tidies it
                           first (mishearings, "um"s, loose commands) when no skill understands it
   --refine-model NAME     Ollama model for that (default: the --ollama-model; a small one such
@@ -336,6 +339,8 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--refine-model", text(cfg.refineModel)},
         {"--voice", text(cfg.piperVoice)},
         {"--voice-speed", number(cfg.voiceSpeed, "--voice-speed")},
+        {"--silero-threshold", number(cfg.sileroThreshold, "--silero-threshold")},
+        {"--silero-model", text(cfg.sileroModel)},
         {"--voice-pitch", number(cfg.voicePitch, "--voice-pitch")},
         {"--piper-exe",
          [&](std::string_view v) -> std::expected<void, std::string> {
@@ -379,6 +384,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     bool noBargeIn = false;
     bool noEchoCancel = false;
     bool noRefine = false;
+    bool noSilero = false;
     bool noFollowUp = false;
     bool noReady = false;
     const std::map<std::string_view, bool*> flags{
@@ -391,6 +397,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--no-barge-in", &noBargeIn},
         {"--no-echo-cancel", &noEchoCancel},
         {"--no-refine", &noRefine},
+        {"--no-silero", &noSilero},
         {"--echo-test", &cfg.echoTest},
         {"--follow-up", &cfg.followUp},  // the default; kept so old configs still parse
         {"--no-follow-up", &noFollowUp},
@@ -440,6 +447,10 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     if (noBargeIn) cfg.bargeIn = false;
     if (noEchoCancel) cfg.echoCancel = false;
     if (noRefine) cfg.refine = false;
+    if (noSilero) cfg.silero = false;
+    if (cfg.sileroThreshold <= 0.0f || cfg.sileroThreshold >= 1.0f) {
+        return std::unexpected("--silero-threshold must be between 0 and 1");
+    }
     if (noFollowUp) cfg.followUp = false;
     if (cfg.webOnly) cfg.serve = true;
     if (cfg.llm == LlmBackend::Anthropic && cfg.model.empty() && !cfg.showHelp) {
@@ -511,7 +522,7 @@ std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_
         const std::string flag = "--" + key;
         if (value.is_boolean()) {
             // Options that default on are turned off with --no-<key>; the rest default off.
-            const bool defaultsOn = key == "chime" || key == "skills" || key == "open-image" || key == "barge-in" || key == "echo-cancel" || key == "refine" || key == "follow-up" || key == "ready";
+            const bool defaultsOn = key == "chime" || key == "skills" || key == "open-image" || key == "barge-in" || key == "echo-cancel" || key == "refine" || key == "silero" || key == "follow-up" || key == "ready";
             if (value.get<bool>()) {
                 if (!defaultsOn) out.push_back(flag);
             } else if (defaultsOn) {

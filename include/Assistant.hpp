@@ -51,6 +51,8 @@ public:
         SpeechToText& wake;
         SpeechToText& stt;
         std::function<Clock::time_point()> now = {};  // default: Clock::now (tests pass a fake)
+        /// Checked before whisper hears an utterance; null hears everything.
+        VoiceDetector* vad = nullptr;
     };
 
     /// ears may be omitted for text mode.
@@ -161,6 +163,7 @@ private:
     std::string pendingQuestion_;  // and what it was heard as
     Clock::time_point nextPeek_{};  // Continue: next check for real words under steady noise
     std::optional<BargeInListener::Heard> bargedIn_;  // set when the last Say was interrupted
+    std::atomic<std::size_t> skippedNoise_{0};         // utterances the voice detector turned away
     RefineFn refine_;
     std::string lastSkillRequest_;  // what a skill last answered, for "and tomorrow?"
     Clock::time_point lastSkillAt_{};
