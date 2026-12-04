@@ -1,0 +1,6 @@
+{
+  "_readme": "Each case plays a recording through the real listening loop (whisper, Silero, the wake word) and checks the questions it hears. See README.md.",
+  "cases": [
+    { "file": "no-wake-speech.wav", "questions": [], "_note": "11 s of a speech with no wake word in it (whisper.cpp's jfk.wav sample)" }
+  ]
+}

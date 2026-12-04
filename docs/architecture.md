@@ -121,6 +121,10 @@ sentence, so *"my computer is slow"* doesn't wake it.
 
 `--listen-file talk.wav -v` runs a recording through this same path instead
 of the microphone and prints what each utterance was heard as.
+`--save-utterances DIR` keeps every utterance it hears as a WAV; those make
+good cases for the audio regression tests in [tests/audio](../tests/audio/README.md),
+which play real recordings through this whole path and check the questions
+that come out.
 
 ## Listener states
 

@@ -223,6 +223,12 @@ void Assistant::RunText(const std::atomic<bool>& stop) {
 
 void Assistant::OnUtterance(std::span<const float> pcm) {
     const double seconds = static_cast<double>(pcm.size()) / kCaptureRate;
+    if (config_.saveUtterances) {
+        const auto stamp = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+        const auto file = *config_.saveUtterances / std::format("{:%Y%m%d-%H%M%S}-{:03}.wav", stamp, savedCount_++ % 1000);
+        if (auto ok = SaveWav16k(file, pcm); !ok) spdlog::warn("{}", ok.error());
+        else spdlog::debug("saved {}", file.string());
+    }
 
     if (state_ == State::Continue) {
         // More speech after a pause: it's the rest of the question.

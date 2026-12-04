@@ -1,4 +1,5 @@
 #include "Audio.hpp"
+#include <fstream>
 
 #include <miniaudio.h>
 #include <spdlog/spdlog.h>
@@ -326,4 +327,39 @@ std::vector<float> Chime(std::initializer_list<float> hz, std::chrono::milliseco
 }
 
 }  // namespace speaker
+std::expected<void, std::string> SaveWav16k(const std::filesystem::path& file, std::span<const float> pcm) {
+    std::error_code ec;
+    if (file.has_parent_path()) std::filesystem::create_directories(file.parent_path(), ec);
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    if (!out) return std::unexpected(std::format("cannot write {}", file.string()));
+    auto put32 = [&](std::uint32_t v) {
+        const char b[4] = {static_cast<char>(v & 0xff), static_cast<char>((v >> 8) & 0xff),
+                           static_cast<char>((v >> 16) & 0xff), static_cast<char>((v >> 24) & 0xff)};
+        out.write(b, 4);
+    };
+    auto put16 = [&](std::uint16_t v) {
+        const char b[2] = {static_cast<char>(v & 0xff), static_cast<char>((v >> 8) & 0xff)};
+        out.write(b, 2);
+    };
+    const auto bytes = static_cast<std::uint32_t>(pcm.size() * 2);
+    out.write("RIFF", 4);
+    put32(36 + bytes);
+    out.write("WAVEfmt ", 8);
+    put32(16);
+    put16(1);  // PCM
+    put16(1);  // mono
+    put32(kCaptureRate);
+    put32(kCaptureRate * 2);
+    put16(2);
+    put16(16);
+    out.write("data", 4);
+    put32(bytes);
+    for (float f : pcm) {
+        const auto s = static_cast<std::int16_t>(std::lround(std::clamp(f, -1.0f, 1.0f) * 32767.0f));
+        put16(static_cast<std::uint16_t>(s));
+    }
+    if (!out) return std::unexpected(std::format("write to {} failed", file.string()));
+    return {};
+}
+
 }  // namespace hc

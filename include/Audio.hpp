@@ -86,6 +86,9 @@ private:
     bool realTime_;
 };
 
+/// Writes 16 kHz mono audio as a 16-bit PCM WAV (--save-utterances).
+std::expected<void, std::string> SaveWav16k(const std::filesystem::path& file, std::span<const float> pcm);
+
 /// Linear resampling of mono audio (exposed for tests).
 std::vector<float> Resample(std::span<const float> pcm, std::uint32_t from, std::uint32_t to);
 

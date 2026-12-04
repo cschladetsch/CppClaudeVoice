@@ -110,6 +110,8 @@ Speech recognition (whisper.cpp)
                           the PC plays through its speakers (replies, music, video)
   --echo-test             Play tones and report how much of them the mic hears, with and
                           without echo cancellation, then exit
+  --save-utterances DIR   Save every utterance it hears as a WAV in DIR, for the audio
+                          regression tests (tests/audio) or to see what it heard
   --listen-file FILE      Listen to a recording (WAV/MP3/FLAC) instead of the microphone,
                           then exit; with -v it shows what each utterance was heard as
 
@@ -310,6 +312,11 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--vad-threshold", number(cfg.vadThreshold, "--vad-threshold")},
         {"--silence-ms", count(cfg.silenceHangover, "--silence-ms")},
         {"--question-silence-ms", count(cfg.questionSilence, "--question-silence-ms")},
+        {"--save-utterances",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             cfg.saveUtterances = std::filesystem::path{std::string{v}};
+             return {};
+         }},
         {"--listen-file",
          [&](std::string_view v) -> std::expected<void, std::string> {
              cfg.listenFile = std::filesystem::path{std::string{v}};
