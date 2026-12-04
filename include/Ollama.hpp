@@ -29,6 +29,22 @@ struct OllamaOptions {
 std::expected<std::string, std::string> OllamaAskOnce(const OllamaOptions& options, std::string_view prompt,
                                                       const std::vector<std::string>& imagesBase64 = {});
 
+/// A model's reply that may call tools instead of (or as well as) talking.
+struct OllamaToolReply {
+    struct Call {
+        std::string name;
+        nlohmann::json arguments;  // an object (Ollama parses the JSON for us)
+    };
+    std::string text;
+    std::vector<Call> calls;
+};
+/// One question with no history, offering tools (Ollama's /api/chat "tools").
+/// Models without tool calling fail with Ollama's "does not support tools".
+std::expected<OllamaToolReply, std::string> OllamaAskWithTools(const OllamaOptions& options, std::string_view prompt,
+                                                               const nlohmann::json& tools);
+/// The tool calls and text in an /api/chat response. Exposed for tests.
+std::expected<OllamaToolReply, std::string> ParseToolReply(const nlohmann::json& response);
+
 /// Local DeepSeek (or any Ollama model) over Ollama's /api/chat, the same
 /// server CppLocalLlmCodeAssist uses. Keeps the conversation client-side.
 class OllamaClient final : public ChatBackend {

@@ -76,6 +76,7 @@ a `hey-computer.json` key.
 | `effort`, `max-tokens` | `low`, `16000` | Anthropic only |
 | `fallbacks` | off | Anthropic only: ask for server-side refusal fallbacks (on models that support them) |
 | `refine` / `no-refine` | on | Tidy up mis-heard or loose requests with a local model ([how](architecture.md#tidying-up-what-it-heard)) |
+| `skill-router` / `no-skill-router` | on | Let that model pick the skills itself with tool calls, when it can (`"refine-model": "qwen2.5:3b"` can; deepseek-r1 can't) ([how](architecture.md#routing-with-tool-calls)) |
 | `refine-model` | the `ollama-model` | A smaller, faster model for that, e.g. `qwen2.5:3b` |
 
 **Wake word, listening and skills**

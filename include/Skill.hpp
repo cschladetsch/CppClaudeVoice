@@ -105,12 +105,18 @@ public:
 #define HC_REGISTER_SKILL(...) \
     [[maybe_unused]] static const bool HC_SKILL_CONCAT(hcSkillRegistered_, __LINE__) = ::hc::SkillRegistry::Add(__VA_ARGS__)
 
+struct SkillTool;
+
 /// The skills of one session, asked in priority order.
 class SkillSet {
 public:
-    void Add(std::unique_ptr<ISkill> skill, int priority);
+    void Add(std::unique_ptr<ISkill> skill, int priority, std::string description = {});
     /// First skill that claims the request answers it.
     [[nodiscard]] std::optional<std::string> Handle(std::string_view request);
+    /// Asks one skill by name; nullopt if there's no such skill or it declines.
+    [[nodiscard]] std::optional<std::string> HandleWith(std::string_view name, std::string_view request);
+    /// Every skill as a tool a model can call (SkillRouter).
+    [[nodiscard]] std::vector<SkillTool> Tools() const;
     [[nodiscard]] std::vector<std::string> Poll();
     [[nodiscard]] std::size_t Size() const { return skills_.size(); }
     [[nodiscard]] std::vector<std::string> Names() const;
@@ -119,6 +125,7 @@ private:
     struct Entry {
         int priority;
         std::unique_ptr<ISkill> skill;
+        std::string description{};
     };
     std::vector<Entry> skills_;
 };

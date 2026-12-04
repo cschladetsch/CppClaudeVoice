@@ -254,6 +254,28 @@ words are used; after three failures in a row the refiner turns itself off for t
 session. `"refine-model": "qwen2.5:3b"` uses a faster small model, and
 `"refine": false` turns it off.
 
+### Routing with tool calls
+
+When the tidy-up model can call tools (qwen3, qwen2.5 and llama3.x can
+through Ollama; deepseek-r1 can't), the `SkillRouter` goes first: every
+enabled skill and plugin is offered as a tool taking a plain-words command,
+with the skill's description (and its quoted example phrases) as the tool's
+description. The model answers with the calls to make, so *"could you make
+it a touch louder and then pause"* runs the volume skill with "turn it up"
+and the media skill with "pause", and both replies are spoken. No calls
+means a question for the LLM, which gets the words as heard. A model
+without tool calling answers Ollama's "does not support tools" the first
+time, and the router steps aside for the session so the Refiner's rewrite
+above is used instead. `--no-skill-router` keeps the rewrite only.
+
+```mermaid
+flowchart LR
+    H["no skill understood it"] --> R{"SkillRouter<br/>(tool calling)"}
+    R -->|"volume('turn it up'), media('pause')"| S["run each skill in turn"]
+    R -->|"no calls"| LLM["LLM"]
+    R -->|"no tool calling / Ollama down"| Ref["Refiner rewrite, then skills or LLM"]
+```
+
 At startup `WarmUpModels` sends an empty request for each Ollama model the
 app uses (the DeepSeek chat model and the refine model) with `keep_alive: 30m`, so the
 first question doesn't wait for a cold model to load.

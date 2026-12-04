@@ -98,6 +98,8 @@ Speech recognition (whisper.cpp)
   --silero-threshold P    Silero speech probability that counts as voice (default 0.5)
   --no-refine             Act on exactly what whisper heard. Normally a local model tidies it
                           first (mishearings, "um"s, loose commands) when no skill understands it
+  --no-skill-router       Don't let that model call skills as tools (it does when it can: qwen3,
+                          qwen2.5 and llama3.x can; deepseek-r1 can't, so it rewrites instead)
   --refine-model NAME     Ollama model for that (default: the --ollama-model; a small one such
                           as qwen2.5:3b answers faster)
   --no-barge-in           Don't listen for the wake phrase while talking (it normally
@@ -385,6 +387,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     bool noEchoCancel = false;
     bool noRefine = false;
     bool noSilero = false;
+    bool noSkillRouter = false;
     bool noFollowUp = false;
     bool noReady = false;
     const std::map<std::string_view, bool*> flags{
@@ -398,6 +401,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--no-echo-cancel", &noEchoCancel},
         {"--no-refine", &noRefine},
         {"--no-silero", &noSilero},
+        {"--no-skill-router", &noSkillRouter},
         {"--echo-test", &cfg.echoTest},
         {"--follow-up", &cfg.followUp},  // the default; kept so old configs still parse
         {"--no-follow-up", &noFollowUp},
@@ -448,6 +452,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     if (noEchoCancel) cfg.echoCancel = false;
     if (noRefine) cfg.refine = false;
     if (noSilero) cfg.silero = false;
+    if (noSkillRouter) cfg.skillRouter = false;
     if (cfg.sileroThreshold <= 0.0f || cfg.sileroThreshold >= 1.0f) {
         return std::unexpected("--silero-threshold must be between 0 and 1");
     }
@@ -522,7 +527,7 @@ std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_
         const std::string flag = "--" + key;
         if (value.is_boolean()) {
             // Options that default on are turned off with --no-<key>; the rest default off.
-            const bool defaultsOn = key == "chime" || key == "skills" || key == "open-image" || key == "barge-in" || key == "echo-cancel" || key == "refine" || key == "silero" || key == "follow-up" || key == "ready";
+            const bool defaultsOn = key == "chime" || key == "skills" || key == "open-image" || key == "barge-in" || key == "echo-cancel" || key == "refine" || key == "silero" || key == "skill-router" || key == "follow-up" || key == "ready";
             if (value.get<bool>()) {
                 if (!defaultsOn) out.push_back(flag);
             } else if (defaultsOn) {

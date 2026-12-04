@@ -365,7 +365,28 @@ Assistant::Response Assistant::Respond(const std::string& question, const TextSi
     // tidy-up model can only guess, and the LLM has the context.
     std::string request = question;
     std::string understood;
-    if (refine_ && !(conversing && LooksLikeFollowUp(question))) {
+    const bool outOfContext = conversing && LooksLikeFollowUp(question);
+    bool routed = false;
+    if (route_ && config_.skills && !outOfContext) {
+        if (auto calls = route_(question)) {
+            routed = true;  // the model has had its say; no rewrite on top
+            std::string requests, replies;
+            for (const auto& call : *calls) {
+                auto said = skills_.HandleWith(call.skill, call.request);
+                if (!said) said = trySkills(call.request);  // the model's words, any skill
+                if (!said) {
+                    spdlog::debug("'{}' ({}): no skill answered", call.request, call.skill);
+                    continue;
+                }
+                lastSkillRequest_ = call.request;
+                lastSkillAt_ = now;
+                requests += (requests.empty() ? "" : "; ") + call.request;
+                replies += (replies.empty() ? "" : " ") + *said;
+            }
+            if (!replies.empty()) return skillReply(requests, std::move(replies), requests);
+        }
+    }
+    if (refine_ && !routed && !outOfContext) {
         if (auto tidy = refine_(question)) {
             request = std::move(*tidy);
             understood = request;

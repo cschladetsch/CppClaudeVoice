@@ -266,4 +266,58 @@ std::expected<std::string, std::string> OllamaAskOnce(const OllamaOptions& optio
     return reply->text;
 }
 
+std::expected<OllamaToolReply, std::string> ParseToolReply(const json& response) {
+    if (!response.is_object() || !response.contains("message") || !response["message"].is_object()) {
+        return std::unexpected("malformed Ollama response: no message");
+    }
+    const json& message = response["message"];
+    OllamaToolReply out;
+    out.text = OllamaClient::StripThinking(message.value("content", ""));
+    for (const auto& call : message.value("tool_calls", json::array())) {
+        if (!call.contains("function") || !call["function"].is_object()) continue;
+        const json& fn = call["function"];
+        json args = fn.value("arguments", json::object());
+        if (args.is_string()) {  // some servers send the arguments as JSON text
+            auto parsed = json::parse(args.get<std::string>(), nullptr, false);
+            args = parsed.is_discarded() ? json::object() : parsed;
+        }
+        out.calls.push_back({.name = fn.value("name", ""), .arguments = std::move(args)});
+    }
+    return out;
+}
+
+std::expected<OllamaToolReply, std::string> OllamaAskWithTools(const OllamaOptions& options, std::string_view prompt,
+                                                               const json& tools) {
+    json messages = json::array();
+    if (!options.systemPrompt.empty()) messages.push_back({{"role", "system"}, {"content", options.systemPrompt}});
+    messages.push_back({{"role", "user"}, {"content", prompt}});
+    json body{{"model", options.model},
+              {"messages", std::move(messages)},
+              {"tools", tools},
+              {"stream", false},
+              {"options", {{"num_ctx", options.numCtx}, {"temperature", 0}}},
+              {"keep_alive", "30m"},
+              {"think", false}};
+    const std::array<Header, 1> headers{{{"content-type", "application/json"}}};
+    const std::string url = options.baseUrl + "/api/chat";
+    auto response = HttpPost(url, headers, body.dump(), options.timeout);
+    if (response && response->status == 400 && response->body.find("think") != std::string::npos &&
+        response->body.find("tools") == std::string::npos) {
+        body.erase("think");  // not a reasoning model
+        response = HttpPost(url, headers, body.dump(), options.timeout);
+    }
+    if (!response) {
+        return std::unexpected(std::format("cannot reach Ollama at {} ({})", options.baseUrl, response.error()));
+    }
+    if (response->status != 200) {
+        auto err = json::parse(response->body, nullptr, false);
+        const std::string detail =
+            !err.is_discarded() && err.contains("error") ? err.value("error", "") : response->body.substr(0, 300);
+        return std::unexpected(std::format("Ollama HTTP {}: {}", response->status, detail));
+    }
+    auto parsed = json::parse(response->body, nullptr, false);
+    if (parsed.is_discarded()) return std::unexpected("Ollama returned invalid JSON");
+    return ParseToolReply(parsed);
+}
+
 }  // namespace hc

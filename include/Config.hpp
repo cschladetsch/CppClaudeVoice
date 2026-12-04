@@ -90,6 +90,7 @@ struct Config {
     float sileroThreshold = 0.5f;               // Silero speech probability that counts as voice
     std::string sileroModel = "silero-v6.2.0";  // <model home>/whisper/ggml-<name>.bin
     bool refine = true;       // tidy up what was heard with a local model before acting on it
+    bool skillRouter = true;  // that model picks the skills itself when it has tool calling
     std::string refineModel;  // --refine-model; "" = the --ollama-model
     std::optional<std::filesystem::path> notesFile;  // default ~/Documents/HeyComputer/notes.md
     /// Where timers, alarms and remembered facts survive a restart. Unset (as

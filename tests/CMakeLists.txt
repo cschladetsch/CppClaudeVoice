@@ -24,6 +24,7 @@ add_executable(hc_tests
     ProcessTests.cpp
     RefinerTests.cpp
     SegmenterTests.cpp
+    SkillRouterTests.cpp
     SkillsTests.cpp
     SleepTests.cpp
     StreamingTests.cpp

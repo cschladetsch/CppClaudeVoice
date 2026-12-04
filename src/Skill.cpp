@@ -3,6 +3,7 @@
 #include "Config.hpp"
 #include "Http.hpp"
 #include "Plugins.hpp"
+#include "SkillRouter.hpp"
 
 #include <spdlog/spdlog.h>
 
@@ -50,9 +51,25 @@ const SkillInfo* SkillRegistry::Find(std::string_view name) {
     return it == Registry().end() ? nullptr : &*it;
 }
 
-void SkillSet::Add(std::unique_ptr<ISkill> skill, int priority) {
+void SkillSet::Add(std::unique_ptr<ISkill> skill, int priority, std::string description) {
     const auto pos = std::ranges::upper_bound(skills_, priority, {}, &Entry::priority);
-    skills_.insert(pos, Entry{.priority = priority, .skill = std::move(skill)});
+    skills_.insert(pos, Entry{.priority = priority, .skill = std::move(skill), .description = std::move(description)});
+}
+
+std::optional<std::string> SkillSet::HandleWith(std::string_view name, std::string_view request) {
+    for (auto& e : skills_) {
+        if (e.skill->Name() == name) return e.skill->Handle(request);
+    }
+    return std::nullopt;
+}
+
+std::vector<SkillTool> SkillSet::Tools() const {
+    std::vector<SkillTool> out;
+    for (const auto& e : skills_) {
+        out.push_back({.name = std::string{e.skill->Name()},
+                       .description = e.description.empty() ? std::string{e.skill->Name()} : e.description});
+    }
+    return out;
 }
 
 std::optional<std::string> SkillSet::Handle(std::string_view request) {
@@ -121,7 +138,7 @@ SkillSet BuildSkills(const Config& config, FetchFn fetch, ClockSource clock) {
     for (const SkillInfo* info : SkillRegistry::All()) {
         if (!SkillEnabled(config, info->name)) continue;
         if (auto skill = info->make(ctx)) {
-            set.Add(std::move(skill), info->priority);
+            set.Add(std::move(skill), info->priority, info->description);
             catalog->push_back(BuiltInListing(*info, true));
         }
     }
@@ -137,7 +154,7 @@ SkillSet BuildSkills(const Config& config, FetchFn fetch, ClockSource clock) {
                             .description = plugin.description,
                             .origin = plugin.file.filename().string(),
                             .group = "Plugins"});
-        set.Add(std::move(plugin.skill), plugin.priority);
+        set.Add(std::move(plugin.skill), plugin.priority, plugin.description);
     }
     std::ranges::stable_sort(*catalog, {}, &SkillListing::priority);
     spdlog::debug("skills: {}", [&] {

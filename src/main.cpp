@@ -9,6 +9,7 @@
 #include "OAuth.hpp"
 #include "Ollama.hpp"
 #include "Refiner.hpp"
+#include "SkillRouter.hpp"
 #include "Skill.hpp"
 #include "Stt.hpp"
 #include "Tts.hpp"
@@ -196,6 +197,10 @@ int main(int argc, char** argv) {
     auto refine = [&refiner](std::string_view heard) -> std::optional<std::string> {
         return refiner ? refiner->Refine(heard) : std::nullopt;
     };
+    auto router = hc::MakeSkillRouter(config, skills);
+    auto route = [&router](std::string_view heard) -> std::optional<std::vector<hc::SkillCall>> {
+        return router ? router->Route(heard) : std::nullopt;
+    };
     // --serve: the web page's API alongside whichever mode runs (--web-only: on its own).
     std::unique_ptr<hc::WebServer> web;
     auto serve = [&](hc::Assistant& assistant, std::string mode) -> bool {
@@ -212,12 +217,14 @@ int main(int argc, char** argv) {
     if (config.webOnly) {
         hc::Assistant assistant{config, **llm, skills, voice, std::nullopt};
         assistant.SetRefiner(refine);
+        assistant.SetRouter(route);
         if (!serve(assistant, "web")) return 1;
         assistant.RunServer(g_stop);
         web->Stop();
     } else if (config.textMode) {
         hc::Assistant assistant{config, **llm, skills, voice, std::nullopt};
         assistant.SetRefiner(refine);
+        assistant.SetRouter(route);
         if (!serve(assistant, "text")) return 1;
         assistant.RunText(g_stop);
         if (web) web->Stop();
@@ -249,6 +256,7 @@ int main(int argc, char** argv) {
         hc::Assistant assistant{config, **llm, skills, voice,
                                 hc::Assistant::Ears{.mic = *source, .wake = wakeModel, .stt = *stt, .now = {}, .vad = vad.get()}};
         assistant.SetRefiner(refine);
+        assistant.SetRouter(route);
         if (!serve(assistant, "voice")) return 1;
         assistant.Run(g_stop);
         if (web) web->Stop();

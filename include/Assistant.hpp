@@ -7,6 +7,7 @@
 #include "Segmenter.hpp"
 #include "Acknowledger.hpp"
 #include "Skill.hpp"
+#include "SkillRouter.hpp"
 #include "Stt.hpp"
 #include "Tts.hpp"
 #include "WakeWord.hpp"
@@ -68,6 +69,12 @@ public:
     /// then asked of the LLM (Refiner); nullopt keeps the original.
     using RefineFn = std::function<std::optional<std::string>(std::string_view heard)>;
     void SetRefiner(RefineFn refine) { refine_ = std::move(refine); }
+
+    /// Picks skills for a request no skill understood (SkillRouter): the
+    /// calls to make in order, empty for "a question for the LLM", or
+    /// nullopt when it can't (then the Refiner runs).
+    using RouteFn = std::function<std::optional<std::vector<SkillCall>>(std::string_view heard)>;
+    void SetRouter(RouteFn route) { route_ = std::move(route); }
 
     /// Something that happened, for the web page: "you" (a question, source
     /// voice/text/web), "understood" (the tidied or merged request), "reply"
@@ -165,6 +172,7 @@ private:
     std::optional<BargeInListener::Heard> bargedIn_;  // set when the last Say was interrupted
     std::atomic<std::size_t> skippedNoise_{0};         // utterances the voice detector turned away
     RefineFn refine_;
+    RouteFn route_;
     std::string lastSkillRequest_;  // what a skill last answered, for "and tomorrow?"
     Clock::time_point lastSkillAt_{};
 };
