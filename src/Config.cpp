@@ -75,6 +75,8 @@ Pictures ("draw a cat on a skateboard")
   --image-size N          Width and height in pixels (default 512)
   --image-dir DIR         Where pictures are saved (default ~/Pictures/HeyComputer)
   --notes-file FILE       Where "note that ..." goes (default ~/Documents/HeyComputer/notes.md)
+  --state-dir DIR         Where timers, alarms and remembered facts are kept between runs
+                          (default %LOCALAPPDATA%\HeyComputer, ~/.local/state/hey-computer)
   --vision-model NAME     Ollama vision model for "what's on my screen" (default qwen2.5vl:7b)
   --no-open-image         Don't open pictures when they're ready
 
@@ -323,6 +325,11 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--notes-file",
          [&](std::string_view v) -> std::expected<void, std::string> {
              cfg.notesFile = std::filesystem::path{std::string{v}};
+             return {};
+         }},
+        {"--state-dir",
+         [&](std::string_view v) -> std::expected<void, std::string> {
+             cfg.stateDir = std::filesystem::path{std::string{v}};
              return {};
          }},
         {"--vision-model", text(cfg.visionModel)},
@@ -586,6 +593,16 @@ std::optional<std::string> GetEnv(const char* name) {
 #endif
     if (value.empty()) return std::nullopt;
     return value;
+}
+
+std::filesystem::path DefaultStateDir() {
+#if defined(_WIN32)
+    if (auto local = GetEnv("LOCALAPPDATA")) return std::filesystem::path{*local} / "HeyComputer";
+    return std::filesystem::path{GetEnv("USERPROFILE").value_or(".")} / "AppData" / "Local" / "HeyComputer";
+#else
+    if (auto xdg = GetEnv("XDG_STATE_HOME")) return std::filesystem::path{*xdg} / "hey-computer";
+    return std::filesystem::path{GetEnv("HOME").value_or(".")} / ".local" / "state" / "hey-computer";
+#endif
 }
 
 bool SetEnv(const char* name, const std::string& value) {

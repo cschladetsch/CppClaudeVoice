@@ -1,5 +1,7 @@
 #include "skills/TimerSkill.hpp"
 
+#include <spdlog/spdlog.h>
+
 #include "Utterance.hpp"
 
 #include <algorithm>
@@ -14,7 +16,9 @@ HC_REGISTER_SKILL({.name = "timer",
                    .summary = "set timers",
                    .group = "Everyday",
                    .priority = 30,
-                   .make = [](const SkillContext& c) { return std::make_unique<TimerSkill>(c.clock); }});
+                   .make = [](const SkillContext& c) {
+                       return std::make_unique<TimerSkill>(c.clock, StateFileFor(c.config, "timers.json"));
+                   }});
 
 bool At(const std::vector<std::string>& t, std::size_t i, std::string_view w) { return i < t.size() && t[i] == w; }
 
@@ -111,6 +115,46 @@ std::string FormatDuration(std::chrono::seconds d) {
     return out;
 }
 
+namespace {
+
+std::int64_t ToEpoch(std::chrono::system_clock::time_point t) {
+    return std::chrono::duration_cast<std::chrono::seconds>(t.time_since_epoch()).count();
+}
+std::chrono::system_clock::time_point FromEpoch(std::int64_t s) {
+    return std::chrono::system_clock::time_point{std::chrono::seconds{s}};
+}
+constexpr std::chrono::hours kStale{12};
+
+}  // namespace
+
+TimerSkill::TimerSkill(ClockSource clock, StateFile state) : clock_(std::move(clock)), state_(std::move(state)) {
+    const auto saved = state_.Load();
+    if (!saved.is_array()) return;
+    const auto now = clock_.now();
+    for (const auto& t : saved) {
+        if (!t.is_object() || !t.contains("due")) continue;
+        Timer timer{.due = FromEpoch(t.value("due", std::int64_t{0})),
+                    .length = std::chrono::seconds{t.value("length", std::int64_t{0})},
+                    .reminder = t.value("reminder", ""),
+                    .isReminder = t.value("isReminder", false)};
+        if (now - timer.due > kStale) continue;
+        timers_.push_back(std::move(timer));
+    }
+    if (!timers_.empty()) spdlog::info("timers: {} carried over from last time", timers_.size());
+}
+
+void TimerSkill::Save() const {
+    if (!state_.Enabled()) return;
+    nlohmann::json out = nlohmann::json::array();
+    for (const auto& t : timers_) {
+        out.push_back({{"due", ToEpoch(t.due)},
+                       {"length", t.length.count()},
+                       {"reminder", t.reminder},
+                       {"isReminder", t.isReminder}});
+    }
+    state_.Save(out);
+}
+
 std::size_t TimerSkill::Pending() const {
     std::scoped_lock lock{mutex_};
     return timers_.size();
@@ -128,6 +172,7 @@ std::optional<std::string> TimerSkill::Handle(std::string_view request) {
         if (timers_.empty()) return "You don't have any timers running.";
         const auto count = timers_.size();
         timers_.clear();
+        Save();
         return count == 1 ? "Okay, I've cancelled your timer." : std::format("Okay, I've cancelled all {} timers.", count);
     }
 
@@ -173,6 +218,7 @@ std::optional<std::string> TimerSkill::Handle(std::string_view request) {
         reminder = PersonSwap(reminder);
     }
     timers_.push_back(Timer{.due = now + *length, .length = *length, .reminder = reminder, .isReminder = remindMe});
+    Save();
     if (remindMe && !reminder.empty()) {
         return std::format("Okay, I'll remind you to {} in {}.", reminder, FormatDuration(*length));
     }
@@ -192,6 +238,7 @@ std::vector<std::string> TimerSkill::Poll() {
                                            : std::format("Here's your reminder to {}.", t.reminder));
         timers_.erase(timers_.begin());
     }
+    if (!out.empty()) Save();
     return out;
 }
 

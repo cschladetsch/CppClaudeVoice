@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Skill.hpp"
+#include "StateFile.hpp"
 
 #include <chrono>
 #include <mutex>
@@ -11,7 +12,9 @@ namespace hc {
 /// "how much time is left", "cancel the timer".
 class TimerSkill final : public ISkill {
 public:
-    explicit TimerSkill(ClockSource clock) : clock_(std::move(clock)) {}
+    /// Timers in state survive a restart; one that came due while the app
+    /// was off goes off as soon as it starts (unless it's over 12 hours stale).
+    explicit TimerSkill(ClockSource clock, StateFile state = {});
     std::string_view Name() const override { return "timer"; }
     std::optional<std::string> Handle(std::string_view request) override;
     std::vector<std::string> Poll() override;
@@ -24,7 +27,10 @@ private:
         std::string reminder;  // what to remind about ("" = unspecified)
         bool isReminder = false;
     };
+    void Save() const;  // with mutex_ held
+
     ClockSource clock_;
+    StateFile state_;
     mutable std::mutex mutex_;
     std::vector<Timer> timers_;
 };

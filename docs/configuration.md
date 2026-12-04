@@ -102,6 +102,7 @@ a `hey-computer.json` key.
 | `actions` | `actions.json` in the repo root | Your own phrases |
 | `location`, `units` | from your IP, `auto` | Weather home (`"Sydney"` or `"-33.87,151.21"`), `metric`/`imperial` |
 | `notes-file` | `~/Documents/HeyComputer/notes.md` | Where notes go |
+| `state-dir` | `%LOCALAPPDATA%\HeyComputer` (`~/.local/state/hey-computer` elsewhere) | Where timers, alarms and remembered facts are kept, so they survive a restart. One missed while the app was off goes off when it starts again, unless it's over 12 hours old |
 | `vision-model` | `qwen2.5vl:7b` | Ollama model for "what's on my screen" |
 | `image-*`, `open-image` | | [Pictures](skills.md#pictures) |
 

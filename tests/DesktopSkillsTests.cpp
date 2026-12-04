@@ -382,3 +382,22 @@ TEST(ScreenSkill, Recognises) {
 }
 
 }  // namespace
+
+TEST(AlarmSkill, SurvivesARestart) {
+    hc::test::TempDir dir;
+    TestClock clock;  // 2 PM
+    {
+        hc::AlarmSkill skill{std::make_shared<FakeDesktop>(), clock.Source(), hc::StateFile{dir.path() / "alarms.json"}};
+        EXPECT_EQ(skill.Handle("remind me at 5 pm to call my mum"), "Okay, I'll remind you to call your mum at 5 PM.");
+        EXPECT_EQ(skill.Handle("set an alarm for 7 am"), "Okay, alarm set for 7 AM tomorrow.");
+    }
+    clock.Advance(4h);  // the app was off at 5 PM
+    hc::AlarmSkill again{std::make_shared<FakeDesktop>(), clock.Source(), hc::StateFile{dir.path() / "alarms.json"}};
+    EXPECT_EQ(again.Pending(), 2u);
+    EXPECT_EQ(again.Poll(), Strings{"It's 5 PM. Reminder: call your mum."});
+    EXPECT_EQ(again.Handle("what alarms do i have"), "You have one: an alarm at 7 AM.");
+
+    clock.Advance(30h);  // long past 7 AM: too stale to ring
+    hc::AlarmSkill stale{std::make_shared<FakeDesktop>(), clock.Source(), hc::StateFile{dir.path() / "alarms.json"}};
+    EXPECT_EQ(stale.Pending(), 0u);
+}

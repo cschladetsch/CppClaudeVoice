@@ -1,5 +1,7 @@
 #include "Config.hpp"
 #include "Skill.hpp"
+#include "StateFile.hpp"
+#include "TestUtil.hpp"
 #include "skills/ClockSkill.hpp"
 #include "skills/HelpSkill.hpp"
 #include "skills/TimerSkill.hpp"
@@ -272,4 +274,32 @@ TEST(SkillRegistry, EnableAndDisable) {
     c.skills = false;
     EXPECT_EQ(hc::BuildSkills(c).Size(), 0u);
     EXPECT_NE(hc::DescribeSkills(hc::Config{}).find("weather"), std::string::npos);
+}
+
+TEST(TimerSkill, SurvivesARestart) {
+    hc::test::TempDir dir;
+    auto clock = At(2026, 11, 28, 9, 0);
+    const auto file = dir.path() / "state" / "timers.json";
+    {
+        hc::TimerSkill skill{clock.Source(), hc::StateFile{file}};
+        EXPECT_EQ(skill.Handle("set a timer for 10 minutes"), "Okay, a timer for 10 minutes, starting now.");
+        EXPECT_EQ(skill.Handle("remind me in an hour to call Sam"), "Okay, I'll remind you to call sam in 1 hour.");
+    }
+    ASSERT_TRUE(std::filesystem::exists(file));
+    clock.t += 15min;
+    hc::TimerSkill again{clock.Source(), hc::StateFile{file}};
+    EXPECT_EQ(again.Pending(), 2u);
+    EXPECT_EQ(again.Poll(), std::vector<std::string>{"Your timer for 10 minutes is done."});
+    hc::TimerSkill third{clock.Source(), hc::StateFile{file}};
+    EXPECT_EQ(third.Pending(), 1u);
+    EXPECT_EQ(third.Handle("cancel the reminders"), "Okay, I've cancelled your timer.");
+    EXPECT_EQ(hc::TimerSkill(clock.Source(), hc::StateFile{file}).Pending(), 0u);
+}
+
+TEST(TimerSkill, NoStateFileKeepsNothing) {
+    auto clock = At(2026, 11, 28, 9, 0);
+    hc::Config config;
+    EXPECT_FALSE(hc::StateFileFor(config, "timers.json").Enabled());
+    config.stateDir = "somewhere";
+    EXPECT_EQ(hc::StateFileFor(config, "timers.json").Path(), std::filesystem::path{"somewhere"} / "timers.json");
 }

@@ -16,7 +16,9 @@ HC_REGISTER_SKILL({.name = "alarm",
                    .summary = "set alarms and reminders",
                    .group = "Everyday",
                    .priority = 29,
-                   .make = [](const SkillContext& c) { return std::make_unique<AlarmSkill>(SystemDesktop(), c.clock); }});
+                   .make = [](const SkillContext& c) {
+                       return std::make_unique<AlarmSkill>(SystemDesktop(), c.clock, StateFileFor(c.config, "alarms.json"));
+                   }});
 
 std::optional<int> Int(const std::vector<std::string>& w, std::size_t i) {
     if (i >= w.size()) return std::nullopt;
@@ -175,8 +177,34 @@ std::chrono::system_clock::time_point NextOccurrence(const ClockTime& t, std::ch
     return now + seconds{delta};
 }
 
-AlarmSkill::AlarmSkill(std::shared_ptr<Desktop> desktop, ClockSource clock)
-    : desktop_(std::move(desktop)), clock_(std::move(clock)) {}
+AlarmSkill::AlarmSkill(std::shared_ptr<Desktop> desktop, ClockSource clock, StateFile state)
+    : desktop_(std::move(desktop)), clock_(std::move(clock)), state_(std::move(state)) {
+    const auto saved = state_.Load();
+    if (!saved.is_array()) return;
+    const auto now = clock_.now();
+    for (const auto& a : saved) {
+        if (!a.is_object() || !a.contains("due")) continue;
+        Alarm alarm{.due = std::chrono::system_clock::time_point{std::chrono::seconds{a.value("due", std::int64_t{0})}},
+                    .hour = a.value("hour", 0),
+                    .minute = a.value("minute", 0),
+                    .reminder = a.value("reminder", "")};
+        if (now - alarm.due > std::chrono::hours{12}) continue;
+        alarms_.push_back(std::move(alarm));
+    }
+    if (!alarms_.empty()) spdlog::info("alarms: {} carried over from last time", alarms_.size());
+}
+
+void AlarmSkill::Save() const {
+    if (!state_.Enabled()) return;
+    nlohmann::json out = nlohmann::json::array();
+    for (const auto& a : alarms_) {
+        out.push_back({{"due", std::chrono::duration_cast<std::chrono::seconds>(a.due.time_since_epoch()).count()},
+                       {"hour", a.hour},
+                       {"minute", a.minute},
+                       {"reminder", a.reminder}});
+    }
+    state_.Save(out);
+}
 
 std::size_t AlarmSkill::Pending() const {
     std::scoped_lock lock{mutex_};
@@ -215,6 +243,7 @@ std::optional<std::string> AlarmSkill::Handle(std::string_view request) {
             return (mentionsAlarm && a.reminder.empty()) || (mentionsReminder && !a.reminder.empty());
         });
         const auto removed = before - alarms_.size();
+        if (removed > 0) Save();
         if (removed == 0) return mentionsAlarm ? "You don't have any alarms set." : "You don't have any reminders set.";
         return removed == 1 ? std::string{"Okay, cancelled it."} : std::format("Okay, cancelled {} of them.", removed);
     }
@@ -266,6 +295,7 @@ std::optional<std::string> AlarmSkill::Handle(std::string_view request) {
     {
         std::scoped_lock lock{mutex_};
         alarms_.push_back(a);
+        Save();
     }
     const bool tomorrow = dueLocal.tm_yday != local.tm_yday;
     const std::string when = std::format("{}{}", SpokenClock(a.hour, a.minute), tomorrow ? " tomorrow" : "");
@@ -287,6 +317,7 @@ std::vector<std::string> AlarmSkill::Poll() {
                 ++it;
             }
         }
+        if (!due.empty()) Save();
     }
     std::vector<std::string> lines;
     for (const auto& a : due) {

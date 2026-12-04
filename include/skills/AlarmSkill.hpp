@@ -2,6 +2,7 @@
 
 #include "Desktop.hpp"
 #include "Skill.hpp"
+#include "StateFile.hpp"
 
 #include <chrono>
 #include <memory>
@@ -18,7 +19,9 @@ namespace hc {
 /// Windows notification.
 class AlarmSkill final : public ISkill {
 public:
-    AlarmSkill(std::shared_ptr<Desktop> desktop, ClockSource clock);
+    /// Alarms in state survive a restart; one missed while the app was off
+    /// goes off when it starts, unless it's over 12 hours stale.
+    AlarmSkill(std::shared_ptr<Desktop> desktop, ClockSource clock, StateFile state = {});
     std::string_view Name() const override { return "alarm"; }
     std::optional<std::string> Handle(std::string_view request) override;
     std::vector<std::string> Poll() override;
@@ -31,8 +34,11 @@ private:
         int minute;
         std::string reminder;  // "" for a plain alarm
     };
+    void Save() const;  // with mutex_ held
+
     std::shared_ptr<Desktop> desktop_;
     ClockSource clock_;
+    StateFile state_;
     mutable std::mutex mutex_;
     std::vector<Alarm> alarms_;
 };

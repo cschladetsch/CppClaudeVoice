@@ -115,6 +115,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     hc::Config config = std::move(*parsed);
+    if (!config.stateDir) config.stateDir = hc::DefaultStateDir();  // timers and alarms outlive a restart
     if (config.showHelp) {
         std::cout << hc::Usage();
         return 0;

@@ -89,6 +89,9 @@ struct Config {
     bool refine = true;       // tidy up what was heard with a local model before acting on it
     std::string refineModel;  // --refine-model; "" = the --ollama-model
     std::optional<std::filesystem::path> notesFile;  // default ~/Documents/HeyComputer/notes.md
+    /// Where timers, alarms and remembered facts survive a restart. Unset (as
+    /// in tests) keeps them in memory only; the app sets DefaultStateDir().
+    std::optional<std::filesystem::path> stateDir;
     std::string visionModel = "qwen2.5vl:7b";        // Ollama model for "what's on my screen"
     std::optional<std::filesystem::path> imageDir;  // default ~/Pictures/HeyComputer
     bool openImages = true;
@@ -175,6 +178,10 @@ std::vector<std::pair<std::string, std::string>> SettingsUnder(const Config& con
 
 /// Portable, warning-free getenv.
 std::optional<std::string> GetEnv(const char* name);
+
+/// %LOCALAPPDATA%\HeyComputer on Windows, $XDG_STATE_HOME/hey-computer (or
+/// ~/.local/state/hey-computer) elsewhere.
+std::filesystem::path DefaultStateDir();
 bool SetEnv(const char* name, const std::string& value);
 
 }  // namespace hc
