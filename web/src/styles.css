@@ -148,6 +148,46 @@ code {
     animation: none !important;
   }
 }
+/* the model lists */
+.top {
+  flex-wrap: wrap;
+}
+/* a row of its own under the title and buttons */
+.models {
+  order: 3;
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-width: 0;
+}
+.models label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+.models select {
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 6px;
+  max-width: 220px;
+  text-overflow: ellipsis;
+}
+.models select:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.models[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+
 .top-actions {
   flex: none;
   display: flex;
@@ -553,6 +593,12 @@ textarea {
 }
 
 @media (max-width: 480px) {
+  .models span {
+    display: none;
+  }
+  .models select {
+    max-width: 30vw;
+  }
   .top .sub,
   .top .pill {
     display: none;

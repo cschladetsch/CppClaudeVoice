@@ -52,6 +52,7 @@ flowchart LR
 | Read | For |
 |---|---|
 | [docs/skills.md](docs/skills.md) | Every skill and what to say to it, follow-ups, routines, focus, translation, pictures, writing your own skill |
+| [docs/models.md](docs/models.md) | Switching the chat model, picture model and persona from the page or by voice, no app-side filtering, getting uncensored models |
 | [docs/configuration.md](docs/configuration.md) | `hey-computer.json` and every option, skill settings, `actions.json` |
 | [docs/accounts.md](docs/accounts.md) | Connecting Home Assistant, calendars, Gmail, Spotify and GitHub, and how `--login` works |
 | [docs/architecture.md](docs/architecture.md) | How it works: echo cancellation, wake spotting, listener states, barge-in, request routing, the tidy-up model, speech, core types, the build, model storage |

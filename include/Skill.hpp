@@ -81,6 +81,8 @@ struct SkillContext {
     std::shared_ptr<const std::vector<SkillListing>> catalog;
     /// What the person asked to be remembered, shared with the LLM backend.
     std::shared_ptr<class Memory> memory{};
+    /// The chat and picture models in use, switchable while the app runs; null in most tests.
+    std::shared_ptr<class ModelPicker> models{};
 };
 
 /// Built-in skill kinds, populated by HC_REGISTER_SKILL at static-init time.
@@ -139,8 +141,9 @@ bool SkillEnabled(const Config& config, std::string_view name);
 /// the default plugin directory).
 /// memory: the facts to share with the LLM; null keeps them in memory only
 /// for this session (StateFileFor(config, "memory.json") makes them last).
+/// models: what "switch model to ..." and the image skill use; null = fixed models.
 SkillSet BuildSkills(const Config& config, FetchFn fetch = DefaultFetch(), ClockSource clock = ClockSource::System(),
-                     std::shared_ptr<class Memory> memory = nullptr);
+                     std::shared_ptr<class Memory> memory = nullptr, std::shared_ptr<class ModelPicker> models = nullptr);
 
 /// For --list-skills: built-ins and plugins, with priority and on/off.
 std::string DescribeSkills(const Config& config);

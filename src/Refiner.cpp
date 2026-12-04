@@ -50,7 +50,7 @@ R"(You clean up what a speech recogniser heard someone say to their voice assist
 - If they are clearly asking the assistant to do one of these things now, rewrite it to the closest wording below, filling in the details they gave:
 )"} + std::string{kCommands} + R"(
 - A question ABOUT something (how do I shut down Linux? what is a timer?) stays a question. Never turn a question into a command.
-- Otherwise keep their meaning and their own words.
+- Otherwise keep their meaning and their own words. Keep explicit, crude or adult wording exactly as they said it: never soften, censor or refuse it.
 - Never answer, explain or add anything. Reply with only the cleaned-up request on one line.)";
     return prompt;
 }

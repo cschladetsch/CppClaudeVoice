@@ -78,14 +78,18 @@ struct Rig {
     std::unique_ptr<hc::Assistant> assistant;
     std::unique_ptr<hc::WebServer> server;
 
-    Rig() {
+    std::shared_ptr<hc::ModelPicker> models;
+
+    explicit Rig(hc::ModelPicker::Options pickerOptions = {}, bool withModels = false) {
         skills.Add(std::make_unique<TimeSkill>(), 10);
+        if (withModels) models = std::make_shared<hc::ModelPicker>(llm, std::move(pickerOptions));
         assistant = std::make_unique<hc::Assistant>(config, llm, skills, speech, std::nullopt);
         server = std::make_unique<hc::WebServer>(
             *assistant, config,
             hc::WebServer::Info{.mode = "web",
                                 .skills = {{.priority = 10, .name = "test-time", .description = "what time is it",
-                                            .origin = "built-in", .enabled = true}}});
+                                            .origin = "built-in", .enabled = true}},
+                                .models = models});
         auto ok = server->Start();
         EXPECT_TRUE(ok.has_value()) << (ok ? "" : ok.error());
     }
@@ -119,12 +123,47 @@ TEST(WebServer, Status) {
     ASSERT_GT(r.server->Port(), 0);
     const auto status = r.Get("/api/status");
     EXPECT_EQ(status["mode"], "web");
-    EXPECT_EQ(status["llm"], "DeepSeek");
+    EXPECT_EQ(status["llm"], "Ollama");
     EXPECT_EQ(status["name"], "computer");
     EXPECT_EQ(status["skills"], 1);
     const auto skills = r.Get("/api/skills");
     ASSERT_EQ(skills.size(), 1u);
     EXPECT_EQ(skills[0]["name"], "test-time");
+}
+
+TEST(WebServer, ModelsCanBeListedAndSwitched) {
+    hc::ModelPicker::Options o;
+    o.listChat = [] { return std::expected<std::vector<std::string>, std::string>{std::vector<std::string>{"deepseek-r1:8b", "dolphin3:8b"}}; };
+    o.listImage = [] { return std::expected<std::vector<std::string>, std::string>{std::vector<std::string>{"sd_turbo.gguf", "juggernautXL.safetensors"}}; };
+    o.image = "sd_turbo.gguf";
+    Rig r{std::move(o), true};
+    r.llm.SetModel("deepseek-r1:8b");
+
+    auto models = r.Get("/api/models");
+    EXPECT_EQ(models["chat"]["current"], "deepseek-r1:8b");
+    EXPECT_EQ(models["chat"]["options"].size(), 2u);
+    EXPECT_EQ(models["image"]["current"], "sd_turbo.gguf");
+    EXPECT_EQ(models["persona"]["current"], "default");
+
+    auto after = r.Post("/api/models", {{"chat", "dolphin3:8b"}, {"image", "juggernautXL.safetensors"}, {"persona", "adult"}});
+    EXPECT_EQ(after["chat"]["current"], "dolphin3:8b");
+    EXPECT_EQ(after["image"]["current"], "juggernautXL.safetensors");
+    EXPECT_EQ(after["persona"]["current"], "adult");
+    EXPECT_EQ(r.llm.Model(), "dolphin3:8b");
+    EXPECT_EQ(r.llm.SystemPrompt(), hc::kAdultSystemPrompt);
+    EXPECT_EQ(r.Get("/api/status")["model"], "dolphin3:8b");
+
+    auto res = r.Client().Post("/api/models", json{{"chat", "no-such-model"}}.dump(), "application/json");
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 400);
+    EXPECT_EQ(r.llm.Model(), "dolphin3:8b");
+}
+
+TEST(WebServer, ModelsAreOffWithoutAPicker) {
+    Rig r;
+    auto res = r.Client().Get("/api/models");
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 404);
 }
 
 TEST(WebServer, AskGoesToASkillOrTheLlm) {

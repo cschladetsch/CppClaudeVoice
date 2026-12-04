@@ -1,6 +1,7 @@
 #include "skills/ImageSkill.hpp"
 
 #include "Config.hpp"
+#include "ModelPicker.hpp"
 #include "Process.hpp"
 #include "Utterance.hpp"
 
@@ -37,7 +38,9 @@ HC_REGISTER_SKILL({.name = "image",
                    .make = [](const SkillContext& c) {
                        ImageSkill::OpenFn open;
                        if (c.config.openImages) open = OpenImage;
-                       return std::make_unique<ImageSkill>(MakeImageGenerator(c.config),
+                       std::function<std::string()> model;
+                       if (c.models) model = [m = c.models] { return m->Image(); };
+                       return std::make_unique<ImageSkill>(MakeImageGenerator(c.config, std::move(model)),
                                                            c.config.imageDir.value_or(DefaultImageDir()), c.clock,
                                                            std::move(open));
                    }});

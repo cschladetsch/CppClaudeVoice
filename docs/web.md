@@ -153,6 +153,8 @@ All JSON. POST bodies must be sent as `application/json`.
 | `POST /api/say` `{"text"}` | Says the text on the PC |
 | `POST /api/stop` | Stops talking |
 | `POST /api/mute` `{"muted"}` | Stops (or starts) listening to the microphone; timers still go off |
+| `GET /api/models` | The chat models, picture models and personas to pick from, and the current ones |
+| `POST /api/models` `{"chat"}`, `{"image"}`, `{"persona"}` | Switches now and saves it to `hey-computer.json` (see [models.md](models.md)) |
 | `POST /api/reset` | Starts a new conversation |
 | `GET /api/remote` | `{enabled, links}`: the phone links with `--remote` (only answers on the PC itself) |
 | `GET /api/utterances` | `{enabled, dir, casesDir, items}`: what it heard recently, newest first (PC only) |

@@ -2,6 +2,7 @@
 
 #include "Config.hpp"
 #include "Http.hpp"
+#include "ModelPicker.hpp"
 #include "Models.hpp"
 #include "Process.hpp"
 
@@ -143,7 +144,10 @@ std::expected<fs::path, std::string> EnsureSdModel(const Config& config, const N
     std::error_code ec;
     if (!m.starts_with("https://")) {
         if (fs::exists(m, ec)) return fs::path{m};
-        return std::unexpected(std::format("image model '{}' not found", m));
+        // A bare file name, as the page's list gives it: <model home>/sd-models/NAME.
+        const fs::path inStore = ModelManager{config.modelHome}.Home() / "sd-models" / m;
+        if (fs::exists(inStore, ec)) return inStore;
+        return std::unexpected(std::format("image model '{}' not found (looked in {} too)", m, inStore.parent_path().string()));
     }
     std::string file = m.substr(m.rfind('/') + 1);
     if (auto q = file.find('?'); q != std::string::npos) file.erase(q);
@@ -175,12 +179,14 @@ std::string Tail(const fs::path& file, std::size_t lines) {
     return out;
 }
 
-ImageGenerator SdCppGenerator(const Config& config) {
+using SdFn = std::function<std::expected<void, std::string>(const Config&, const ImageJob&, const NotifyFn&)>;
+
+SdFn SdCppGenerator() {
     // A build that crashed once (a GPU driver it doesn't get on with, say)
     // isn't tried again until the next start, so later pictures go straight
     // to the build that works.
     auto broken = std::make_shared<std::set<std::string>>();
-    return [config, broken](const ImageJob& job, const NotifyFn& notify) -> std::expected<void, std::string> {
+    return [broken](const Config& config, const ImageJob& job, const NotifyFn& notify) -> std::expected<void, std::string> {
         auto model = EnsureSdModel(config, notify);
         if (!model) return std::unexpected(model.error());
         std::vector<std::string> errors;
@@ -228,10 +234,20 @@ std::expected<void, std::string> WriteFile(const fs::path& path, std::string_vie
     return {};
 }
 
+/// A checkpoint picked by name (the page's list) is asked for by name; the
+/// default sd.cpp model (a URL or a path) means "whatever the server has loaded".
+std::string A1111Checkpoint(std::string_view model) {
+    if (model.empty() || model.starts_with("https://") || model.find('/') != std::string_view::npos ||
+        model.find('\\') != std::string_view::npos) {
+        return {};
+    }
+    return std::string{model};
+}
+
 std::expected<void, std::string> A1111Generate(const Config& config, const ImageJob& job) {
     const std::array<Header, 1> headers{{{"content-type", "application/json"}}};
-    auto response = HttpPost(config.imageUrl + "/sdapi/v1/txt2img", headers, A1111Request(job, config.imageSize),
-                             std::chrono::seconds{600});
+    const std::string body = A1111Request(job, config.imageSize, A1111Checkpoint(config.imageModel));
+    auto response = HttpPost(config.imageUrl + "/sdapi/v1/txt2img", headers, body, std::chrono::seconds{600});
     if (!response) return std::unexpected(std::format("image server at {}: {}", config.imageUrl, response.error()));
     if (response->status != 200) {
         return std::unexpected(std::format("image server HTTP {}: {}", response->status, response->body.substr(0, 200)));
@@ -257,18 +273,32 @@ fs::path DefaultImageDir() {
     return fs::path{home.value_or(".")} / "Pictures" / "HeyComputer";
 }
 
-ImageGenerator MakeImageGenerator(const Config& config) {
-    if (config.imageBackend == "a1111") {
-        return [config](const ImageJob& job, const NotifyFn&) { return A1111Generate(config, job); };
-    }
-    auto sd = SdCppGenerator(config);
-    if (config.imageBackend == "sdcpp") return sd;
-    return [config, sd](const ImageJob& job, const NotifyFn& notify) -> std::expected<void, std::string> {
-        if (A1111Running(config)) {
-            spdlog::debug("using the image server at {}", config.imageUrl);
-            return A1111Generate(config, job);
+ImageGenerator MakeImageGenerator(const Config& config, std::function<std::string()> currentModel) {
+    // A model picked on the page or by voice applies from the next picture;
+    // its steps and size follow it (a Turbo model needs 1, SDXL 1024 pixels).
+    auto now = [config, currentModel] {
+        Config c = config;
+        if (currentModel) {
+            if (std::string m = currentModel(); !m.empty()) c.imageModel = std::move(m);
         }
-        return sd(job, notify);
+        c.imageSteps = StepsForModel(c.imageModel, c.imageSteps);
+        c.imageSize = SizeForModel(c.imageModel, c.imageSize);
+        return c;
+    };
+    if (config.imageBackend == "a1111") {
+        return [now](const ImageJob& job, const NotifyFn&) { return A1111Generate(now(), job); };
+    }
+    auto sd = SdCppGenerator();
+    if (config.imageBackend == "sdcpp") {
+        return [now, sd](const ImageJob& job, const NotifyFn& notify) { return sd(now(), job, notify); };
+    }
+    return [now, sd](const ImageJob& job, const NotifyFn& notify) -> std::expected<void, std::string> {
+        const Config c = now();
+        if (A1111Running(c)) {
+            spdlog::debug("using the image server at {}", c.imageUrl);
+            return A1111Generate(c, job);
+        }
+        return sd(c, job, notify);
     };
 }
 
@@ -354,8 +384,12 @@ std::vector<std::string> SdCommand(const fs::path& exe, const fs::path& model, c
             "-H", std::to_string(size), "-s", "-1"};
 }
 
-std::string A1111Request(const ImageJob& job, int size) {
-    return json{{"prompt", job.prompt}, {"width", size}, {"height", size}, {"n_iter", 1}, {"batch_size", 1}}.dump();
+std::string A1111Request(const ImageJob& job, int size, std::string_view checkpoint) {
+    // No negative prompt and no extra filtering: the picture is what the
+    // prompt and the chosen checkpoint make.
+    json body{{"prompt", job.prompt}, {"width", size}, {"height", size}, {"n_iter", 1}, {"batch_size", 1}};
+    if (!checkpoint.empty()) body["override_settings"] = {{"sd_model_checkpoint", std::string{checkpoint}}};
+    return body.dump();
 }
 
 std::expected<std::string, std::string> A1111Image(std::string_view responseJson) {

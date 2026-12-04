@@ -8,6 +8,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <format>
 
@@ -15,7 +16,22 @@ namespace hc {
 
 using nlohmann::json;
 
-OllamaClient::OllamaClient(OllamaOptions options) : options_(std::move(options)) {}
+OllamaClient::OllamaClient(OllamaOptions options) : options_(std::move(options)) {
+    SetModel(options_.model);
+    SetSystemPrompt(options_.systemPrompt);
+}
+
+std::string OllamaClient::Name() const {
+    std::string m = Model();
+    std::string lower = m;
+    for (auto& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (lower.empty() || lower.find("deepseek") != std::string::npos) return "DeepSeek";
+    if (auto slash = m.rfind('/'); slash != std::string::npos) m.erase(0, slash + 1);
+    if (auto colon = m.find(':'); colon != std::string::npos) m.erase(colon);
+    return m;
+}
+
+void OllamaClient::ModelChanged() { sendThink_ = true; }  // ask again whether the new model thinks
 
 void OllamaClient::Reset() { history_ = json::array(); }
 
@@ -28,13 +44,13 @@ void OllamaClient::Remember(std::string_view userText, std::string_view reply) {
 
 json OllamaClient::BuildRequest(bool stream) const {
     json messages = json::array();
-    if (const std::string system = WithMemory(options_.systemPrompt); !system.empty()) {
+    if (const std::string system = WithMemory(SystemPrompt()); !system.empty()) {
         messages.push_back({{"role", "system"}, {"content", system}});
     }
     for (const auto& m : history_) messages.push_back(m);
 
     json body{
-        {"model", options_.model},
+        {"model", Model()},
         {"messages", std::move(messages)},
         {"stream", stream},
         {"options", {{"num_ctx", options_.numCtx}}},
@@ -105,7 +121,7 @@ std::expected<std::vector<std::string>, std::string> OllamaClient::ListModels() 
 bool OllamaClient::DropThinkIfRejected(int status, std::string_view body) {
     if (status != 400 || !sendThink_ || body.find("think") == std::string_view::npos) return false;
     // Models without a reasoning mode reject the "think" field; drop it for good.
-    spdlog::debug("{} does not support 'think'; retrying without it", options_.model);
+    spdlog::debug("{} does not support 'think'; retrying without it", Model());
     sendThink_ = false;
     return true;
 }

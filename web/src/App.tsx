@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
 import { api, onThisPc, subscribe, type AssistantEvent, type Health, type Skill, type Status } from "./api";
 import { dictate, dictationSupported } from "./dictation";
+import { ModelPicker } from "./ModelPicker";
 import { SoundsPanel, TrainPanel } from "./Recordings";
 
 const EXAMPLES = [
@@ -230,6 +231,12 @@ export function App() {
             </p>
           </div>
         </div>
+        {status && (
+          <ModelPicker
+            onChanged={() => void api.status().then(setStatus).catch(() => {})}
+            onError={(e) => setError(e)}
+          />
+        )}
         <div className="top-actions">
           <span className={`pill ${connected ? "ok" : "off"}`} title={connected ? "Live updates on" : "Live updates off"}>
             {connected ? "live" : "offline"}

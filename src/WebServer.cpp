@@ -231,8 +231,8 @@ struct WebServer::Impl {
         const bool anthropic = config.llm == LlmBackend::Anthropic;
         return json{{"name", config.wakeWords.empty() ? std::string{"Computer"} : config.wakeWords.front()},
                     {"wakeWords", wakeWords},
-                    {"llm", anthropic ? "Anthropic" : "DeepSeek"},
-                    {"model", anthropic ? config.model : config.ollamaModel},
+                    {"llm", anthropic ? "Anthropic" : "Ollama"},
+                    {"model", info.models ? info.models->Chat() : anthropic ? config.model : config.ollamaModel},
                     {"refine", config.refine},
                     {"refineModel", config.refineModel.empty() ? config.ollamaModel : config.refineModel},
                     {"voice", config.tts == TtsEngine::Piper ? config.piperVoice
@@ -473,6 +473,32 @@ struct WebServer::Impl {
             auto s = Status();
             s["onThisPc"] = OnThisPc(req);  // the page shows the PC-only panels from this
             SendJson(res, s);
+        });
+        server.Get("/api/models", [this](const httplib::Request&, httplib::Response& res) {
+            if (!info.models) return SendError(res, 404, "model switching is off");
+            SendJson(res, info.models->ToJson());
+        });
+        server.Post("/api/models", [this](const httplib::Request& req, httplib::Response& res) {
+            if (!info.models) return SendError(res, 404, "model switching is off");
+            auto body = Body(req, res);
+            if (!body) return;
+            const auto pick = [&](const char* key, auto use) -> bool {
+                if (!body->contains(key)) return true;
+                if (!(*body)[key].is_string()) {
+                    SendError(res, 400, std::string{key} + " must be a string");
+                    return false;
+                }
+                if (auto ok = use((*body)[key].template get<std::string>()); !ok) {
+                    SendError(res, 400, ok.error());
+                    return false;
+                }
+                return true;
+            };
+            auto& m = *info.models;
+            if (!pick("chat", [&](const std::string& n) { return m.UseChat(n); })) return;
+            if (!pick("image", [&](const std::string& n) { return m.UseImage(n); })) return;
+            if (!pick("persona", [&](const std::string& n) { return m.UsePersona(n); })) return;
+            SendJson(res, m.ToJson());
         });
         server.Get("/api/skills", [this](const httplib::Request&, httplib::Response& res) { SendJson(res, Skills()); });
         server.Get("/api/health", [this](const httplib::Request&, httplib::Response& res) { SendJson(res, Health()); });

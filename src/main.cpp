@@ -12,6 +12,7 @@
 #include "SkillRouter.hpp"
 #include "Tray.hpp"
 #include "Memory.hpp"
+#include "ModelPicker.hpp"
 #include "Desktop.hpp"
 #include "Skill.hpp"
 #include "Stt.hpp"
@@ -197,7 +198,9 @@ int main(int argc, char** argv) {
     // "remember that ...": kept in the state dir and given to the LLM with every question.
     auto memory = std::make_shared<hc::Memory>(hc::StateFileFor(config, "memory.json"));
     (*llm)->SetMemory(memory);
-    hc::SkillSet skills = hc::BuildSkills(config, hc::DefaultFetch(), hc::ClockSource::System(), memory);
+    // The page's model lists and "switch the model to ...": saved to hey-computer.json.
+    auto picker = hc::MakeModelPicker(**llm, config, settingsFile);
+    hc::SkillSet skills = hc::BuildSkills(config, hc::DefaultFetch(), hc::ClockSource::System(), memory, picker);
     hc::Speech& voice = **speech;
     for (const auto& ack : config.acknowledgements) {
         if (auto ok = voice.Prepare(ack); !ok) spdlog::warn("preparing '{}': {}", ack, ok.error());
@@ -230,7 +233,7 @@ int main(int argc, char** argv) {
             web = std::make_unique<hc::WebServer>(
                 assistant, config,
                 hc::WebServer::Info{.mode = mode, .skills = hc::ListSkills(config), .addresses = std::move(addresses),
-                                    .settingsFile = settingsFile});
+                                    .settingsFile = settingsFile, .models = picker});
             if (auto ok = web->Start(); !ok) {
                 spdlog::error("web page: {}", ok.error());
                 web.reset();

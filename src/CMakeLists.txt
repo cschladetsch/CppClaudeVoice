@@ -33,6 +33,7 @@ add_library(hc_core STATIC
     Http.cpp
     ImageGen.cpp
     Memory.cpp
+    ModelPicker.cpp
     Models.cpp
     Paths.cpp
     Ollama.cpp

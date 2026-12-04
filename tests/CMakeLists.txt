@@ -16,6 +16,7 @@ add_executable(hc_tests
     ImageTests.cpp
     MemoryTests.cpp
     ModelsTests.cpp
+    ModelPickerTests.cpp
     NewSkillsTests.cpp
     NotesTests.cpp
     WebSkillsTests.cpp

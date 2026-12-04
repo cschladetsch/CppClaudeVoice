@@ -34,7 +34,10 @@ std::filesystem::path DefaultImageDir();
 ///   a1111  - only the server (A1111, Forge, SD.Next: /sdapi/v1/txt2img)
 ///   sdcpp  - only stable-diffusion.cpp: the `sd` CLI and an SD-Turbo model,
 ///            both fetched into the model store on first use
-ImageGenerator MakeImageGenerator(const Config& config);
+/// currentModel, if given, is asked before each picture for the model to use
+/// (the page's or a spoken choice); "" keeps --image-model. A bare file name
+/// means <model home>/sd-models/NAME for sd.cpp and a checkpoint for A1111.
+ImageGenerator MakeImageGenerator(const Config& config, std::function<std::string()> currentModel = {});
 
 // Pieces, exposed for tests.
 
@@ -59,8 +62,8 @@ std::vector<std::string> SdBuildsToTry(std::string_view platform, std::string_vi
 std::vector<std::string> SdCommand(const std::filesystem::path& exe, const std::filesystem::path& model,
                                    const ImageJob& job, int steps, int size);
 
-/// Body for POST /sdapi/v1/txt2img.
-std::string A1111Request(const ImageJob& job, int size);
+/// Body for POST /sdapi/v1/txt2img; a checkpoint switches the server's model for this picture.
+std::string A1111Request(const ImageJob& job, int size, std::string_view checkpoint = {});
 
 /// The first image of a /sdapi/v1/txt2img response, decoded to PNG bytes.
 std::expected<std::string, std::string> A1111Image(std::string_view responseJson);

@@ -130,7 +130,8 @@ bool SkillEnabled(const Config& config, std::string_view name) {
     return config.onlySkills.empty() || std::ranges::contains(config.onlySkills, name);
 }
 
-SkillSet BuildSkills(const Config& config, FetchFn fetch, ClockSource clock, std::shared_ptr<Memory> memory) {
+SkillSet BuildSkills(const Config& config, FetchFn fetch, ClockSource clock, std::shared_ptr<Memory> memory,
+                     std::shared_ptr<ModelPicker> models) {
     SkillSet set;
     if (!config.skills) return set;
     auto catalog = std::make_shared<std::vector<SkillListing>>();
@@ -139,7 +140,8 @@ SkillSet BuildSkills(const Config& config, FetchFn fetch, ClockSource clock, std
                            .fetch = std::move(fetch),
                            .clock = std::move(clock),
                            .catalog = catalog,
-                           .memory = std::move(memory)};
+                           .memory = std::move(memory),
+                           .models = std::move(models)};
     for (const SkillInfo* info : SkillRegistry::All()) {
         if (!SkillEnabled(config, info->name)) continue;
         if (auto skill = info->make(ctx)) {

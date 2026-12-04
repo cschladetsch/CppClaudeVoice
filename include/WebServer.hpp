@@ -2,6 +2,7 @@
 
 #include "Assistant.hpp"
 #include "Config.hpp"
+#include "ModelPicker.hpp"
 #include "Skill.hpp"
 
 #include <expected>
@@ -26,6 +27,9 @@ namespace hc {
 ///   POST /api/stop     stop talking
 ///   POST /api/reset    start a new conversation
 ///   POST /api/mute     {"muted": true}: stop (or start) listening to the microphone
+///   GET  /api/models   the chat and picture models to pick from, and the persona
+///   POST /api/models   {"chat": "dolphin3:8b"} / {"image": "..."} / {"persona": "adult"}:
+///                      switch now, and save it to hey-computer.json
 ///
 /// POSTs must be application/json, any request carrying an Origin must come
 /// from this server's own page (or the Vite dev server on :5173), and on
@@ -52,6 +56,7 @@ public:
         std::vector<SkillListing> skills;
         std::vector<std::string> addresses{};  // this PC's network addresses, for --remote links
         std::filesystem::path settingsFile{};   // hey-computer.json, where training saves its settings
+        std::shared_ptr<ModelPicker> models{};  // the model lists (null: /api/models answers 404)
     };
 
     WebServer(Assistant& assistant, const Config& config, Info info);

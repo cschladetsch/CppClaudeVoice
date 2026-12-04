@@ -16,7 +16,10 @@ namespace hc {
 
 using nlohmann::json;
 
-AnthropicClient::AnthropicClient(AnthropicOptions options) : options_(std::move(options)) {}
+AnthropicClient::AnthropicClient(AnthropicOptions options) : options_(std::move(options)) {
+    SetModel(options_.model);
+    SetSystemPrompt(options_.systemPrompt);
+}
 
 void AnthropicClient::Reset() { history_ = json::array(); }
 
@@ -29,12 +32,12 @@ void AnthropicClient::Remember(std::string_view userText, std::string_view reply
 
 json AnthropicClient::BuildRequest(bool stream) const {
     json body{
-        {"model", options_.model},
+        {"model", Model()},
         {"max_tokens", options_.maxTokens},
         {"messages", history_},
         {"output_config", {{"effort", options_.effort}}},
     };
-    if (const std::string system = WithMemory(options_.systemPrompt); !system.empty()) body["system"] = system;
+    if (const std::string system = WithMemory(SystemPrompt()); !system.empty()) body["system"] = system;
     if (stream) body["stream"] = true;
     if (options_.serverFallbacks) body["fallbacks"] = "default";  // only models that support it accept this
     return body;

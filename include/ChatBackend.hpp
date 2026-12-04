@@ -3,6 +3,7 @@
 #include <expected>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -48,12 +49,29 @@ public:
     /// of every request from now on.
     void SetMemory(std::shared_ptr<const Memory> memory) { memory_ = std::move(memory); }
 
+    /// The model that answers ("deepseek-r1:8b"). Switchable while the app
+    /// runs (the page's model list, "switch model to ..."): the next question
+    /// goes to the new one, and the conversation so far carries over.
+    /// Thread-safe.
+    [[nodiscard]] std::string Model() const;
+    void SetModel(std::string model);
+    /// Replaces the system prompt from the next question on (the page's
+    /// persona list). Thread-safe.
+    void SetSystemPrompt(std::string prompt);
+    [[nodiscard]] std::string SystemPrompt() const;
+
 protected:
+    /// Called after SetModel (the new model may support different options).
+    virtual void ModelChanged() {}
+
     /// systemPrompt plus the remembered facts, if any.
     [[nodiscard]] std::string WithMemory(const std::string& systemPrompt) const;
 
 private:
     std::shared_ptr<const Memory> memory_;
+    mutable std::mutex settingsMutex_;
+    std::string model_;
+    std::string systemPrompt_;
 };
 
 }  // namespace hc

@@ -65,7 +65,7 @@ or `./r.ps1` (which builds first); `b.ps1` and `bt.ps1` only build and test.
 | Option | Default | Effect |
 |---|---|---|
 | `llm` | `deepseek` | `deepseek` (local, Ollama) or `anthropic` (needs `ANTHROPIC_API_KEY`) |
-| `persona` | `default` | `adult`: frank, uncensored, swearing allowed, for adults who opt in |
+| `persona` | `default` | `adult`: frank, uncensored, swearing allowed, for adults who opt in. Also set by the page's Persona list and "use the adult persona" ([models.md](models.md)) |
 | `system`, `system-file` | | Replace the system prompt entirely |
 | `conversation-timeout` | `10` | Idle minutes before the conversation starts afresh |
 | `history-turns` | `20` | Earlier exchanges (skill answers included) sent with each question; `0` = all |

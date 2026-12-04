@@ -92,6 +92,29 @@ std::string Memory::PromptSection() const {
     return out;
 }
 
+std::string ChatBackend::Model() const {
+    std::scoped_lock lock{settingsMutex_};
+    return model_;
+}
+
+void ChatBackend::SetModel(std::string model) {
+    {
+        std::scoped_lock lock{settingsMutex_};
+        model_ = std::move(model);
+    }
+    ModelChanged();
+}
+
+void ChatBackend::SetSystemPrompt(std::string prompt) {
+    std::scoped_lock lock{settingsMutex_};
+    systemPrompt_ = std::move(prompt);
+}
+
+std::string ChatBackend::SystemPrompt() const {
+    std::scoped_lock lock{settingsMutex_};
+    return systemPrompt_;
+}
+
 std::string ChatBackend::WithMemory(const std::string& systemPrompt) const {
     if (!memory_) return systemPrompt;
     return systemPrompt + memory_->PromptSection();

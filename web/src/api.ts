@@ -14,6 +14,18 @@ export interface Status {
   skills: number;
 }
 
+/** The models to pick from (GET /api/models). */
+export interface ModelList {
+  current: string;
+  options: string[];
+  error?: string;
+}
+export interface Models {
+  chat: ModelList & { backend: "ollama" | "anthropic" };
+  image: ModelList & { shown: string };
+  persona: ModelList & { locked: boolean };
+}
+
 export interface Skill {
   name: string;
   description: string;
@@ -80,6 +92,9 @@ export const api = {
   stop: () => post<{ ok: boolean }>("/api/stop"),
   reset: () => post<{ ok: boolean }>("/api/reset"),
   mute: (muted: boolean) => post<{ muted: boolean }>("/api/mute", { muted }),
+  models: () => call<Models>("/api/models"),
+  /** Switch now; saved to hey-computer.json. */
+  useModels: (change: { chat?: string; image?: string; persona?: string }) => post<Models>("/api/models", change),
   /** The phone links (--remote). Only answers on the PC itself. */
   remote: () => call<{ enabled: boolean; links: string[] }>("/api/remote"),
 };

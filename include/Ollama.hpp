@@ -2,6 +2,7 @@
 
 #include "ChatBackend.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <expected>
 #include <string>
@@ -56,7 +57,8 @@ public:
     void Remember(std::string_view userText, std::string_view reply) override;
     void Reset() override;
     [[nodiscard]] std::size_t Turns() const override { return history_.size() / 2; }
-    [[nodiscard]] std::string Name() const override { return "DeepSeek"; }
+    /// "DeepSeek" for deepseek models, else the model's own name ("dolphin3").
+    [[nodiscard]] std::string Name() const override;
 
     /// Names of the models Ollama has pulled (GET /api/tags).
     std::expected<std::vector<std::string>, std::string> ListModels() const;
@@ -78,6 +80,9 @@ public:
     /// "deepseek-r1" matches "deepseek-r1:latest", as Ollama itself does.
     static bool HasModel(const std::vector<std::string>& pulled, std::string_view wanted);
 
+protected:
+    void ModelChanged() override;
+
 private:
     /// The 400 "does not support thinking" retry, shared by Ask and AskStreaming.
     bool DropThinkIfRejected(int status, std::string_view body);
@@ -86,7 +91,7 @@ private:
     static std::string HttpError(int status, std::string_view body);
 
     OllamaOptions options_;
-    bool sendThink_ = true;  // cleared if the model rejects the "think" field
+    std::atomic<bool> sendThink_ = true;  // cleared if the model rejects the "think" field
     nlohmann::json history_ = nlohmann::json::array();
 };
 
