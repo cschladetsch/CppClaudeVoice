@@ -27,7 +27,7 @@ flowchart TD
     A35 -->|no| A60["60-64 sound and text<br/>volume, spotify, media, read, clipboard"]
     A60 -->|no| A70["70 plugins<br/>(dice by default)"]
     A70 -->|no| A75["75-90 broad matchers last<br/>screen, image, dev, windows,<br/>findfile, open"]
-    A75 -->|no| Next["follow-up merge, then refine, then LLM"]
+    A75 -->|no| Next["follow-up merge, then the skill router<br/>(tool calls), then refine, then LLM"]
     A10 & A12 & A35 & A60 & A70 & A75 -->|claimed| Reply["speak the reply"]
 ```
 

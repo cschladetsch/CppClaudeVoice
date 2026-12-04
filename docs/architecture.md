@@ -15,6 +15,7 @@ for the web page and its API see [web.md](web.md).
 - [Speech out](#speech-out)
 - [Core types](#core-types)
 - [Build targets and dependencies](#build-targets-and-dependencies)
+- [What it keeps between runs](#what-it-keeps-between-runs)
 - [Model storage](#model-storage)
 - [LLM requests](#llm-requests)
 
@@ -24,15 +25,16 @@ for the web page and its API see [web.md](web.md).
 flowchart LR
     Mic["Microphone"] --> AEC["Echo canceller<br/>(Windows Voice Capture DSP)"]
     AEC --> VAD["Segmenter<br/>energy VAD"]
-    VAD -->|utterance| Wake["whisper tiny.en<br/>wake phrase?"]
+    VAD -->|utterance| Silero["Silero VAD<br/>a voice?"]
+    Silero -->|voice| Wake["whisper tiny.en<br/>wake phrase?"]
     Wake -->|yes| STT["whisper base.en<br/>the question"]
     STT --> Route{"routing"}
     Route -->|"routine, skill,<br/>or follow-up"| Skills["SkillSet<br/>32 skills + plugins"]
-    Route -->|"nothing matched"| Refine["Refiner<br/>local model tidies the words"]
-    Refine -->|"tidied"| Skills
+    Route -->|"nothing matched"| Refine["SkillRouter (tool calls)<br/>or Refiner (tidies the words)"]
+    Refine -->|"a skill"| Skills
     Refine -->|"still nothing"| LLM["DeepSeek on Ollama<br/>or Anthropic API"]
     Skills --> TTS["Piper TTS<br/>sentence by sentence"]
-    LLM --> TTS
+    LLM -->|"streamed as it's written"| TTS
     TTS --> Spk["Speaker"]
     Spk -. "cancelled out of" .-> AEC
     TTS -. "while speaking" .-> Barge["BargeInListener<br/>'Computer, stop'"]
@@ -56,6 +58,7 @@ sequenceDiagram
     U->>M: "Computer, um, how far is the moon?"
     M->>S: 16 kHz PCM, every 100 ms
     S-->>S: speech onset, pre-roll, hangover
+    S-->>S: Silero: is it a voice?
     S->>W: utterance (first 2.5 s)
     Note over W: WakeWordMatcher finds "Computer"
     S->>T: whole utterance
@@ -69,8 +72,8 @@ sequenceDiagram
     else --llm anthropic
         L->>L: POST Anthropic /v1/messages
     end
-    L-->>P: reply text
-    P->>U: spoken reply, sentence by sentence
+    L-->>P: reply text, streamed as it's written
+    P->>U: first sentence spoken while the rest arrives
 ```
 
 ## Audio in
@@ -213,10 +216,13 @@ flowchart TD
     Skills -->|yes| Speak["speak the skill's reply<br/>remember it for follow-ups"]
     Skills -->|no| Follow{"'and ...', 'what about ...'<br/>within 5 min of a skill answer?"}
     Follow -->|"merged, and a skill claims it"| Speak
-    Follow -->|no| Ref{"refine on?"}
+    Follow -->|no| Router{"skill router?<br/>(model with tool calls)"}
+    Router -->|"calls skills"| Speak
+    Router -->|"no calls"| LLM
+    Router -->|"off or no tool calling"| Ref{"refine on?"}
     Ref -->|"tidied words"| Again{"routine or skill now?"}
     Again -->|yes| Speak
-    Again -->|no| LLM["ask the LLM<br/>(history clears after 10 idle min)"]
+    Again -->|no| LLM["ask the LLM, with remembered facts<br/>(history clears after 10 idle min)"]
     Ref -->|"off, unchanged or failed"| LLM
     LLM --> SpeakL["speak the LLM's reply"]
 ```
@@ -465,6 +471,21 @@ flowchart TB
 Skills are an OBJECT library linked straight into each executable, so the
 linker can't drop a self-registration that nothing references.
 
+## What it keeps between runs
+
+Small JSON files in the state dir (`%LOCALAPPDATA%\HeyComputer` on Windows,
+`~/.local/state/hey-computer` elsewhere, or `--state-dir`), each written to
+a temporary file and renamed, so a crash never leaves half a file:
+
+| File | Holds |
+|---|---|
+| `timers.json`, `alarms.json` | Running timers and alarms. One that came due while the app was off goes off at start-up, unless it's more than 12 hours stale |
+| `memory.json` | Facts from "remember that ...". They're added to the system prompt of every LLM question, for both backends, under "Things the user asked you to remember" |
+| `remote.json` | The secret token for `--remote` (the phone link) |
+
+The conversation itself isn't kept: it clears after 10 idle minutes, and
+on restart.
+
 ## Model storage
 
 ```mermaid
@@ -509,14 +530,17 @@ against local changes.
 {
   "model": "deepseek-r1:8b",
   "messages": [{"role": "system", "content": "<voice prompt>"}, ...],
-  "stream": false,
+  "stream": true,
   "think": false,
   "keep_alive": "30m",
   "options": {"num_ctx": 8192}
 }
 ```
 
-`think: false` stops deepseek-r1 producing a reasoning trace, so replies
+Spoken and web replies are streamed (`"stream": true`, one JSON object per
+line) so speech starts with the first sentence; the Refiner, the skill
+router (with `"tools"`) and skills that ask the model something send
+`"stream": false`. `think: false` stops deepseek-r1 producing a reasoning trace, so replies
 start quickly; any inline `<think>…</think>` is stripped anyway. Models
 without a reasoning mode reject `think`, so the client drops it and retries.
 At startup the app checks `/api/tags` and tells you to `ollama pull` a
@@ -531,6 +555,7 @@ missing model.
   "system": "<voice prompt: plain spoken sentences, brief>",
   "messages": [ ... ],
   "output_config": { "effort": "low" },
+  "stream": true,                 // server-sent events, for spoken replies
   "fallbacks": "default"          // only with --fallbacks
 }
 ```

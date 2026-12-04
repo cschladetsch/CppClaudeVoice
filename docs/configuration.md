@@ -57,7 +57,8 @@ flowchart LR
 ## Options reference
 
 `hey-computer --help` prints all of them. Each works on the command line or as
-a `hey-computer.json` key.
+a `hey-computer.json` key. On the command line they go to `bin/hey-computer`
+or `./r.ps1` (which builds first); `b.ps1` and `bt.ps1` only build and test.
 
 **Language model**
 
@@ -92,6 +93,7 @@ a `hey-computer.json` key.
 | `command-timeout` | `8` | Seconds to wait for a question after a bare wake word |
 | `follow-up` / `no-follow-up` | on | After a reply, keep listening without the wake word ("and tomorrow?"); "thanks" or silence ends it |
 | `follow-up-seconds` | `10` | How long it keeps listening after a reply |
+| `tray` / `no-tray` | on (Windows) | A dot in the notification area: green listening, grey muted; right-click to mute, open the web page or quit |
 | `barge-in` / `no-barge-in` | on | "Computer, stop" while it talks |
 | `echo-cancel` / `no-echo-cancel` | on (Windows) | Cancel what the PC plays out of the microphone |
 | `device`, `list-devices` | default mic | Pick a microphone (turns echo cancellation off) |
@@ -139,6 +141,7 @@ a `hey-computer.json` key.
 | `--login spotify\|google` | One-time browser sign-in that prints a refresh token ([accounts](accounts.md)) |
 | `--text` | Type questions instead of speaking |
 | `--listen-file FILE` | Run a recording through the pipeline (with `-v`, shows what was heard) |
+| `--save-utterances DIR` | Save every utterance it hears as a 16 kHz WAV in DIR, for the [audio regression tests](testing.md#audio-regression-tests) |
 | `--echo-test` | Measure echo cancellation, then exit |
 | `--download-only` | Fetch all speech models, then exit |
 | `--model-home DIR` | Model folder (default `DEEPSEEK_MODEL_HOME`, else `~/.models`, shared with your other AI projects) |

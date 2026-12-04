@@ -7,6 +7,7 @@ question, see the reply, and watch what you say to the PC appear live.
 ./web.ps1            # build the page and the assistant, start it, open http://127.0.0.1:8766/
 ./web.ps1 -Voice     # the same, and keep listening on the microphone
 ./web.ps1 -Dev       # work on the page: Vite with hot reload on :5173
+./web.ps1 --remote   # and use it from your phone (see "From your phone")
 ```
 
 `web.ps1` needs Node.js 18 or later for the page (`winget install
@@ -29,7 +30,8 @@ recognise goes to `hey-computer`: `./web.ps1 --llm anthropic --model MODEL_ID`, 
   which uses the browser's own speech recognition (Chrome and Edge).
 - **Live transcript:** every question and reply shows up as it happens,
   whether it was asked on the page, typed at the console (`--text`) or said
-  aloud. Timers and other announcements appear too.
+  aloud. Timers and other announcements appear too. An LLM reply appears
+  word by word as it's written.
 - **Speak replies on the PC:** off by default, so the page is quiet. Turn it
   on and the PC says each reply. *Stop talking* (or Esc) interrupts it.
 - **New conversation** clears the LLM's history, as saying it would.
@@ -41,12 +43,15 @@ recognise goes to `hey-computer`: `./web.ps1 --llm anthropic --model MODEL_ID`, 
   whether the voice detector is on and how many noises it has ignored, and
   how long each recent reply took: whisper, the answer (a skill's reply or
   the LLM's first words), the first sound, and the end. The console logs the
-  same line after every reply.
+  same line after every reply. With `--remote` it also shows the phone link
+  as a QR code.
+- **Speak replies on this phone:** shown when the page is opened from
+  another device; reads replies out with that device's own voice.
 - Light and dark themes (follows the system until you pick one), and it
   works at phone width.
 
 A question asked on the page is routed exactly like a spoken one: a leading
-wake word is ignored, then routines, skills, the tidy-up model and the LLM.
+wake word is ignored, then routines, skills, the skill router or tidy-up model, and the LLM.
 The page shows a reply as text; the PC says it only when asked to.
 
 ## Voice and the page together

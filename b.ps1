@@ -18,15 +18,23 @@
 .EXAMPLE
     ./b.ps1 -Preset clang-cl -Clean
 #>
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [ValidateSet('clang', 'clang-cl', 'vs2022', 'release', 'cuda')]
     [string]$Preset = 'clang',
     [switch]$Clean,
     [switch]$NoTests,
-    [int]$Jobs = 0
+    [int]$Jobs = 0,
+    # Anything else (such as app options) lands here, to say where it belongs.
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$Rest
 )
 $ErrorActionPreference = 'Stop'
+if ($Rest) {
+    throw ("$(Split-Path $PSCommandPath -Leaf) only builds" + $(if ($PSCommandPath -like '*bt.ps1') { ' and tests' } else { '' }) +
+        "; it doesn't take '$($Rest -join ' ')'. To run the app with options, use ./r.ps1 (builds, then runs)" +
+        " or bin/hey-computer directly, e.g. ./r.ps1 $($Rest -join ' ')")
+}
 
 function Write-Step([string]$Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
 function Test-CommandExists([string]$Name) { [bool](Get-Command $Name -ErrorAction SilentlyContinue) }

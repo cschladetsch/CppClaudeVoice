@@ -15,15 +15,23 @@
 .EXAMPLE
     ./bt.ps1 -SkipBuild -Filter 'Anthropic*'
 #>
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [ValidateSet('clang', 'clang-cl', 'vs2022', 'release', 'cuda')]
     [string]$Preset = 'clang',
     [switch]$Clean,
     [switch]$SkipBuild,
-    [string]$Filter
+    [string]$Filter,
+    # Anything else (such as app options) lands here, to say where it belongs.
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$Rest
 )
 $ErrorActionPreference = 'Stop'
+if ($Rest) {
+    throw ("$(Split-Path $PSCommandPath -Leaf) only builds" + $(if ($PSCommandPath -like '*bt.ps1') { ' and tests' } else { '' }) +
+        "; it doesn't take '$($Rest -join ' ')'. To run the app with options, use ./r.ps1 (builds, then runs)" +
+        " or bin/hey-computer directly, e.g. ./r.ps1 $($Rest -join ' ')")
+}
 
 if (-not $SkipBuild) {
     & (Join-Path $PSScriptRoot 'b.ps1') -Preset $Preset -Clean:$Clean

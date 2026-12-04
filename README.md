@@ -14,6 +14,12 @@ routines that chain them together. Everything else goes to an LLM: by
 default DeepSeek on your own Ollama server, free and local, or a hosted model such as
 Anthropic's with `--llm anthropic`.
 
+Replies are spoken as they're written, so a long answer starts in about a
+second. It remembers what you tell it to ("remember that the wifi password
+is on the fridge"), keeps timers and alarms across restarts, and has a web
+page you can also use from your phone, with a Health panel that shows how
+long each stage takes.
+
 ![Demo: wake reply, weather, a timer, time, volume, a plugin and a DeepSeek answer](docs/demo.gif)
 
 *A real session on Windows in `--text` mode (the same pipeline as voice,
@@ -24,17 +30,18 @@ plugin, and only the last question reaches DeepSeek. Regenerate with
 ```mermaid
 flowchart LR
     Mic["Microphone<br/>(echo cancelled)"] --> VAD["Segmenter<br/>energy VAD"]
-    VAD -->|utterance| Wake["whisper tiny.en<br/>'Computer ...'?"]
+    VAD -->|utterance| Silero["Silero<br/>is it a voice?"]
+    Silero -->|voice| Wake["whisper tiny.en<br/>'Computer ...'?"]
     Wake --> STT["whisper base.en<br/>the question"]
     STT --> Skills{"routines, skills,<br/>follow-ups, plugins"}
     Skills -->|handled| TTS
-    Skills -->|"no match"| Refine["local model<br/>tidies the words"]
-    Refine -->|"now a skill matches"| TTS
-    Refine -->|"still no match"| LLM{"--llm"}
+    Skills -->|"no match"| Router["local model<br/>picks a skill (tool call)<br/>or tidies the words"]
+    Router -->|"a skill matches"| TTS
+    Router -->|"still no match"| LLM{"--llm"}
     LLM -->|"deepseek (default)"| Ollama["Ollama<br/>deepseek-r1:8b"]
     LLM -->|anthropic| API["Anthropic API<br/>(--model)"]
-    Ollama --> TTS["Piper TTS<br/>sentence by sentence"]
-    API --> TTS
+    Ollama -->|streamed| TTS["Piper TTS<br/>speaks as the reply is written"]
+    API -->|streamed| TTS
     TTS --> Spk["Speaker"]
 ```
 
@@ -46,7 +53,8 @@ flowchart LR
 | [docs/configuration.md](docs/configuration.md) | `hey-computer.json` and every option, skill settings, `actions.json` |
 | [docs/accounts.md](docs/accounts.md) | Connecting Home Assistant, calendars, Gmail, Spotify and GitHub, and how `--login` works |
 | [docs/architecture.md](docs/architecture.md) | How it works: echo cancellation, wake spotting, listener states, barge-in, request routing, the tidy-up model, speech, core types, the build, model storage |
-| [docs/web.md](docs/web.md) | The web page: `./web.ps1`, the live transcript, the HTTP API and how it's kept to this PC |
+| [docs/web.md](docs/web.md) | The web page: `./web.ps1`, the live transcript, the Health panel, using it from your phone, the HTTP API and how it's kept safe |
+| [docs/testing.md](docs/testing.md) | The tests, sanitizers, audio regression tests, CI and releases |
 | [docs/plugins.md](docs/plugins.md) | The C plugin ABI, with C and Rust examples |
 | [Resource use](#resource-use-and-running-all-the-time) | How much CPU and memory it takes, leaving it on, starting it at sign-in |
 
@@ -56,14 +64,15 @@ flowchart LR
 |---|---|---|
 | Audio I/O | [miniaudio](https://miniaud.io) 0.11.26 | Single file, WASAPI/CoreAudio/ALSA/Pulse, resamples to 16 kHz |
 | Echo cancellation | Windows Voice Capture DSP | It hears you over its own replies, music and video |
-| Voice activity | `Segmenter` (in-tree) | Adaptive-noise-floor energy gate with pre-roll and hangover; cheap enough to run forever |
+| Voice activity | `Segmenter` (in-tree), then [Silero VAD](https://github.com/snakers4/silero-vad) through whisper.cpp | The energy gate is cheap enough to run forever; Silero (1 MB) then drops noise, music and clicks before whisper sees them |
 | Wake word | whisper.cpp `tiny.en` + sound-alike matcher | No training or vendor keys; tolerant of "compuer", "come pewter" |
 | Speech to text | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) v1.9.6, `base.en` | Accurate, fully local, CPU or GPU |
-| Skills | `ISkill` + self-registering built-ins + C-ABI plugins | Local models have no tool calling; rules are instant, predictable and testable |
+| Skills | `ISkill` + self-registering built-ins + C-ABI plugins | Rules are instant, predictable and testable; when none match, a local model that supports tool calls (qwen2.5, qwen3, llama3.x) can pick one |
 | Tidy-up | The local Ollama model, only when no skill matched | Fixes mishearings and loose wording without slowing exact commands |
-| LLM (default) | DeepSeek `deepseek-r1:8b` via [Ollama](https://ollama.com), reasoning off | Local and free; same server and model naming as CppLocalLlmCodeAssist |
-| LLM (`--llm anthropic`) | Anthropic Messages API, the model you name with `--model`, effort `low` | Raw HTTPS + nlohmann::json (there is no official C++ SDK) |
-| Text to speech | [Piper](https://github.com/rhasspy/piper) `en_GB-jenny_dioco-medium`, plus voices for 20 other languages | Natural local neural voices, downloaded automatically |
+| Memory | Facts you ask it to remember, sent with every LLM question | "Remember that my car is on level 3", then "where did I park?" |
+| LLM (default) | DeepSeek `deepseek-r1:8b` via [Ollama](https://ollama.com), reasoning off, streamed | Local and free; same server and model naming as CppLocalLlmCodeAssist |
+| LLM (`--llm anthropic`) | Anthropic Messages API (streamed), the model you name with `--model`, effort `low` | Raw HTTPS + nlohmann::json (there is no official C++ SDK) |
+| Text to speech | [Piper](https://github.com/rhasspy/piper) `en_GB-jenny_dioco-medium`, plus voices for 20 other languages | Natural local neural voices, downloaded automatically. It starts speaking the first sentence while the LLM is still writing the rest |
 | Web data | Open-Meteo, Google News, Yahoo Finance | Free, no API key or sign-up |
 | Model storage | `~/.models`, through [CppLmmModelStore](https://github.com/cschladetsch/CppLocalLlmCodeAssist/tree/main/external/CppLmmModelStore) | One folder for every model of every AI project, Ollama's included, so nothing downloads twice |
 | HTTPS | WinHTTP on Windows, libcurl elsewhere | No OpenSSL build on Windows; uses the OS cert store and proxy |
@@ -142,8 +151,8 @@ Or use the PowerShell scripts (Windows PowerShell 5.1 or pwsh 7, any OS):
 | Script | Does |
 |---|---|
 | `./b.ps1 [-Preset clang] [-Clean] [-NoTests]` | Configure and build app + tests into `.\bin` |
-| `./bt.ps1 [-Preset clang] [-SkipBuild] [-Filter 'Weather*']` | `b.ps1`, then every GoogleTest suite |
-| `./r.ps1 [-Preset clang] [-SkipBuild] [app args...]` | `b.ps1`, then run `hey-computer`, e.g. `./r.ps1 -v --text` |
+| `./bt.ps1 [-Preset clang] [-SkipBuild] [-Filter 'Weather*']` | `b.ps1`, then every GoogleTest suite. It takes no app options |
+| `./r.ps1 [-Preset clang] [-SkipBuild] [app args...]` | `b.ps1`, then run `hey-computer` with any app options, e.g. `./r.ps1 -v --text`, `./r.ps1 --save-utterances D:\wavs` |
 
 Other presets: `clang-cl` (LLVM's MSVC-style driver), `vs2022` (cl.exe),
 `release`, and `cuda` for GPU whisper (or `-DGGML_CUDA=ON`, `-DGGML_VULKAN=ON`,
@@ -154,14 +163,17 @@ clang++ can run out of memory on the MSVC C++23 STL headers (use
 `--preset clang-cl` or another LLVM version). `HC_BUILD_TESTS=OFF` skips the
 tests.
 
-The 262 tests (260 on Windows) run offline: the desktop, the web and the
-clock are faked, and the plugin loader is tested against the real dice
-plugin.
+The 343 tests run offline: the desktop, the web, the clock and the LLM
+are faked, and the plugin loader is tested against the real dice plugin.
+CI runs them on Linux (also under ASan and UBSan) and Windows on every push.
+Audio regression tests run real recordings through the listening loop on
+your PC. See [testing.md](docs/testing.md).
 
 ## Run
 
 ```bash
 bin/hey-computer                           # or ./r.ps1 -SkipBuild; Ollama must be running
+bin/hey-computer --remote                  # options go to hey-computer or r.ps1 (not b.ps1 / bt.ps1)
 
 # Anthropic API instead of DeepSeek:
 export ANTHROPIC_API_KEY=sk-ant-...      # PowerShell: $env:ANTHROPIC_API_KEY="sk-ant-..."
@@ -210,6 +222,12 @@ The options you'll most likely want:
 | `--disable-skills open,dictation`, `--list-skills` | Choose skills |
 | `--text`, `--tts none` | Type instead of talking; print instead of speaking |
 | `--serve`, `--web-only` | Also serve the [web page](docs/web.md); serve only the page |
+| `--remote` | Use the page from your phone over Wi-Fi: scan the QR code under Health |
+| `--no-skill-router` | Don't let the local model pick skills with tool calls (it does when the model supports them) |
+| `--no-silero`, `--silero-threshold 0.4` | Turn off the voice detector, or make it hear quieter speech |
+| `--state-dir DIR` | Where timers, alarms, remembered facts and the phone token are kept |
+| `--save-utterances D:\wavs` | Save everything it hears as WAVs (for the [audio tests](docs/testing.md#audio-regression-tests)) |
+| `--no-tray` | No notification-area icon (Windows) |
 | `--listen-file talk.wav -v` | Run a recording through the pipeline to see what it heard |
 | `-v` | Debug logs |
 
@@ -223,6 +241,11 @@ src/
   main.cpp          wiring, options file, --login, signal handling
   Assistant.cpp     listener state machine, request routing, follow-ups, routines, barge-in
   Refiner.cpp       tidies what whisper heard when no skill matched; warms up Ollama models
+  SkillRouter.cpp   lets a local model pick a skill with a tool call
+  Memory.cpp        facts to remember, sent to the LLM with every question
+  StateFile.cpp     timers, alarms, memory and the phone token, kept across restarts
+  StreamText.cpp    splits streamed LLM text into lines and drops <think> parts
+  Tray.cpp          the Windows notification-area icon (mute, web page, quit)
   Skill.cpp         ISkill registry, SkillSet, enable/disable, skill settings
   Plugins.cpp       loads plugin DLLs / shared objects
   skills/           one self-registering file per skill (32 skills)
@@ -235,10 +258,10 @@ src/
   BargeIn.cpp       listens for the wake phrase while it talks
   WakeWord.cpp      wake phrases: sound-alike matching, stop and reset commands
   Segmenter.cpp     energy VAD
-  Stt.cpp           whisper.cpp wrapper
+  Stt.cpp           whisper.cpp wrapper and the Silero voice detector
   Ollama.cpp        DeepSeek via Ollama /api/chat (default)
   Anthropic.cpp        Anthropic Messages API client (--llm anthropic)
-  Tts.cpp           Speech base (sentence pipelining, foreign-language parts), Piper and espeak-ng
+  Tts.cpp           Speech base (speaks streamed text as it arrives, foreign-language parts), Piper and espeak-ng
   Audio.cpp         miniaudio capture, playback, chimes
   ImageGen.cpp      picture backends: stable-diffusion.cpp and A1111/Forge
   Actions.cpp       allowlisted open/launch/search router used by OpenSkill
@@ -246,18 +269,20 @@ src/
   Models.cpp        downloads on top of CppLmmModelStore
   Http*.cpp         WinHTTP / libcurl transports
   Process.cpp       spawn without a shell, optionally capturing stdout
-  WebServer.cpp     the web page's HTTP API and live event stream (--serve)
+  WebServer.cpp     the web page's HTTP API, live event stream and health (--serve), phone access (--remote)
   Config.cpp        command line and hey-computer.json
   Paths.cpp         exe dir and repo root
   Utterance.cpp     text normalisation and spoken-number parsing shared by the skills
 plugins/            sample C plugin (dice) and hc_add_plugin()
 tests/              GoogleTest suites, one file per component, all offline
+  audio/            recordings and cases.json for hc_audio_tests
+.github/workflows/  ci.yml (every push) and release.yml (tags)
 web/                the React page (Vite + TypeScript); web.ps1 builds and serves it
 docs/               these docs, the demo GIF, its transcript and its renderer
 actions.example.json       sample actions.json (copy to the repo root)
 hey-computer.example.json  sample hey-computer.json (copy to the repo root)
 install.ps1         bootstrap everything (see Install)
-b.ps1 bt.ps1 r.ps1  build / build + test / build + run
+b.ps1 bt.ps1 r.ps1  build / build + test / build + run (app options go to r.ps1)
 web.ps1             build + run with the web page
 ```
 

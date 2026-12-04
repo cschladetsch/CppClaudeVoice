@@ -12,7 +12,9 @@
     Needs Node.js 18 or later for the page: winget install OpenJS.NodeJS.LTS
 
     Any arguments this script does not recognise are passed to hey-computer,
-    e.g. ./web.ps1 --llm anthropic, ./web.ps1 --ollama-model qwen2.5:7b
+    e.g. ./web.ps1 --llm anthropic, ./web.ps1 --ollama-model qwen2.5:7b.
+    ./web.ps1 --remote lets your phone use the page over Wi-Fi: the page's
+    Health panel shows a QR code with a secret link (see docs/web.md).
 .PARAMETER Port
     Port for the page and its API (default 8766).
 .PARAMETER Voice
