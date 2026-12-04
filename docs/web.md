@@ -134,6 +134,7 @@ An event is `{id, type, text, source, who, time}`:
 |---|---|---|
 | `you` | the question | `voice`, `text` or `web` |
 | `understood` | the tidied-up or merged request | |
+| `partial` | an LLM reply so far, while it is still being written; each one replaces the last, and the `reply` replaces them | `llm` |
 | `reply` | the answer, as shown | `skill`, `llm`, `reset` or `error` |
 | `announce` | a timer, a reminder, a finished picture | |
 | `stopped` | | |

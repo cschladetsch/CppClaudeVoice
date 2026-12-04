@@ -306,7 +306,7 @@ std::string Assistant::Question(std::span<const float> pcm) {
     return m ? m->remainder : *text;
 }
 
-Assistant::Response Assistant::Respond(const std::string& question) {
+Assistant::Response Assistant::Respond(const std::string& question, const TextSink& onText) {
     std::scoped_lock lock{answerMutex_};
     using Kind = Response::Kind;
 
@@ -366,13 +366,21 @@ Assistant::Response Assistant::Respond(const std::string& question) {
         }
     }
 
-    auto reply = llm_.Ask(request);
+    bool streamed = false;
+    TextSink sink;
+    if (onText) {
+        sink = [&](std::string_view delta) {
+            streamed = true;
+            return onText(delta);
+        };
+    }
+    auto reply = onText ? llm_.AskStreaming(request, sink) : llm_.Ask(request);
     if (!reply) {
         spdlog::error("{}", reply.error());
         return {.kind = Kind::Error, .text = std::format("Sorry, I couldn't reach {}.", llm_.Name()), .understoodAs = understood};
     }
     Exchanged(request, reply->text, true);
-    return {.kind = Kind::Llm, .text = std::move(reply->text), .understoodAs = understood};
+    return {.kind = Kind::Llm, .text = std::move(reply->text), .understoodAs = understood, .streamed = streamed};
 }
 
 void Assistant::Exchanged(const std::string& request, std::string_view reply, bool byLlm) {
@@ -413,22 +421,49 @@ void Assistant::Answer(const std::string& question) {
     std::cout << "You: " << question << '\n' << std::flush;
     Emit({.type = "you", .text = question, .source = ears_ ? "voice" : "text"});
     Emit({.type = "state", .text = "thinking"});
-    const Response r = Respond(question);
-    Report(r);
+    const Response r = RespondAloud(question, true);
     switch (r.kind) {
-        case Response::Kind::Stop: Resume(false); break;
+        case Response::Kind::Stop:
         case Response::Kind::Reset:
-        case Response::Kind::Error:
-            Say(r.text);
-            Resume(false);
-            break;
+        case Response::Kind::Error: Resume(false); break;
         case Response::Kind::Skill:
-        case Response::Kind::Llm:
-            Say(r.text);
-            Resume(config_.followUp);
-            break;
+        case Response::Kind::Llm: Resume(config_.followUp); break;
     }
     Emit({.type = "state", .text = "ready"});
+}
+
+Assistant::Response Assistant::RespondAloud(const std::string& question, bool bargeIn) {
+    // The answer is spoken while it is being worked out: an LLM reply starts
+    // playing at its first sentence instead of after the last.
+    Response r;
+    bool speaking = false;
+    auto produce = [&](SpeechFeed& feed) {
+        r = Respond(question, [&](std::string_view delta) {
+            if (!speaking) {
+                speaking = true;
+                Emit({.type = "state", .text = "speaking"});
+            }
+            Emit({.type = "partial", .text = DisplayText(delta), .source = "llm", .who = llm_.Name()});
+            return feed.Add(delta);
+        });
+        if (r.kind == Response::Kind::Stop) {
+            Report(r);
+            return;
+        }
+        if (!r.streamed) {
+            Report(r);
+            Emit({.type = "state", .text = "speaking"});
+            feed.AddWhole(r.text);
+        }
+    };
+    if (bargeIn) {
+        SayStreamed(produce);
+    } else {
+        std::scoped_lock lock{speakMutex_};
+        if (auto ok = speech_.SayStreamed(produce); !ok) spdlog::error("speech: {}", ok.error());
+    }
+    if (r.streamed) Report(r);  // the console shows it once it's complete
+    return r;
 }
 
 Assistant::Response Assistant::Ask(std::string_view text, bool speak) {
@@ -436,13 +471,24 @@ Assistant::Response Assistant::Ask(std::string_view text, bool speak) {
     if (const auto m = wake_.Find(question)) question = m->remainder;  // "Computer, ..." typed in full
     Emit({.type = "you", .text = question, .source = "web"});
     Emit({.type = "state", .text = "thinking"});
-    Response r = question.empty() ? Response{.kind = Response::Kind::Skill, .text = "Yes?"} : Respond(question);
-    Report(r);
-    if (r.kind == Response::Kind::Stop) {
-        speech_.Interrupt();
-    } else if (speak) {
-        Speak(r.text);
+    if (question.empty()) {
+        Response r{.kind = Response::Kind::Skill, .text = "Yes?"};
+        Report(r);
+        if (speak) Speak(r.text);
+        Emit({.type = "state", .text = "ready"});
+        return r;
     }
+    Response r;
+    if (speak) {
+        r = RespondAloud(question, false);  // no barge-in: the listening loop may be using the microphone
+    } else {
+        r = Respond(question, [&](std::string_view delta) {
+            Emit({.type = "partial", .text = DisplayText(delta), .source = "llm", .who = llm_.Name()});
+            return true;
+        });
+        Report(r);
+    }
+    if (r.kind == Response::Kind::Stop) speech_.Interrupt();
     Emit({.type = "state", .text = "ready"});
     return r;
 }
@@ -502,10 +548,14 @@ std::optional<std::string> Assistant::RunRoutine(const std::string& request) {
 }
 
 void Assistant::Say(std::string_view text) {
-    std::scoped_lock lock{speakMutex_};
     Emit({.type = "state", .text = "speaking"});
+    SayStreamed([text](SpeechFeed& feed) { feed.AddWhole(text); });
+}
+
+void Assistant::SayStreamed(const std::function<void(SpeechFeed&)>& produce) {
+    std::scoped_lock lock{speakMutex_};
     if (!ears_ || !config_.bargeIn) {
-        if (auto ok = speech_.Say(text); !ok) spdlog::error("speech: {}", ok.error());
+        if (auto ok = speech_.SayStreamed(produce); !ok) spdlog::error("speech: {}", ok.error());
         return;
     }
     std::optional<BargeInListener::Heard> heard;
@@ -519,7 +569,7 @@ void Assistant::Say(std::string_view text) {
             heard = listener.Listen(stop);
             if (heard) speech_.Interrupt();
         });
-        if (auto ok = speech_.Say(text); !ok) spdlog::error("speech: {}", ok.error());
+        if (auto ok = speech_.SayStreamed(produce); !ok) spdlog::error("speech: {}", ok.error());
     }  // stops and joins the watcher
     if (heard) {
         spdlog::info("interrupted");

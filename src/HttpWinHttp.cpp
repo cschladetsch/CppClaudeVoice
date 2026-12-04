@@ -157,6 +157,34 @@ std::expected<HttpResponse, std::string> HttpRequest(std::string_view method, st
     return response;
 }
 
+std::expected<HttpResponse, std::string> HttpPostStream(std::string_view url, std::span<const Header> headers,
+                                                        std::string_view body, const BodySink& sink,
+                                                        std::chrono::seconds timeout) {
+    auto r = Open(url, L"POST", timeout);
+    if (!r) return std::unexpected(r.error());
+    std::string joined;
+    for (const auto& h : headers) joined += std::format("{}: {}\r\n", h.name, h.value);
+    auto status = SendAndReceive(r->request.get(), Widen(joined), body);
+    if (!status) return std::unexpected(status.error());
+
+    HttpResponse response{.status = *status, .body = {}};
+    bool stopped = false;
+    auto read = ReadBody(
+        r->request.get(),
+        [&](std::span<const char> chunk) {
+            if (response.status != 200) {
+                response.body.append(chunk.data(), chunk.size());
+                return true;
+            }
+            if (sink(chunk)) return true;
+            stopped = true;
+            return false;
+        },
+        {});
+    if (!read && !stopped) return std::unexpected(read.error());
+    return response;
+}
+
 std::expected<int, std::string> HttpGet(std::string_view url, const BodySink& sink,
                                         const ProgressFn& progress, std::chrono::seconds timeout) {
     // WinHTTP timeouts are per operation, so 60 s is safe for big downloads too.

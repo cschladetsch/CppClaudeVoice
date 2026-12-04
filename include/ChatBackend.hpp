@@ -1,10 +1,15 @@
 #pragma once
 
 #include <expected>
+#include <functional>
 #include <string>
 #include <string_view>
 
 namespace hc {
+
+/// Receives a reply as it is written, a few words at a time. Return false to
+/// stop the model early (the reply was interrupted); what came so far stands.
+using TextSink = std::function<bool(std::string_view delta)>;
 
 struct ChatReply {
     std::string text;
@@ -19,6 +24,14 @@ class ChatBackend {
 public:
     virtual ~ChatBackend() = default;
     virtual std::expected<ChatReply, std::string> Ask(std::string_view userText) = 0;
+    /// Like Ask, but hands the reply to onText as it is written, so speech can
+    /// start on the first sentence. The returned reply holds the whole text.
+    /// Backends that can't stream give it all at once.
+    virtual std::expected<ChatReply, std::string> AskStreaming(std::string_view userText, const TextSink& onText) {
+        auto reply = Ask(userText);
+        if (reply && onText) onText(reply->text);
+        return reply;
+    }
     /// Adds an exchange that was answered without the LLM (a skill: the
     /// weather, a timer), so a later question can refer to it ("will I need
     /// an umbrella?").

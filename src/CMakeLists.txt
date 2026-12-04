@@ -42,6 +42,7 @@ add_library(hc_core STATIC
     SpokenText.cpp
     OAuth.cpp
     Skill.cpp
+    StreamText.cpp
     Stt.cpp
     Tts.cpp
     Utterance.cpp

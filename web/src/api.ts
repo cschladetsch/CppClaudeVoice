@@ -23,8 +23,8 @@ export interface Skill {
 /** Something that happened, by voice, console or this page. */
 export interface AssistantEvent {
   id: number;
-  type: "you" | "understood" | "reply" | "announce" | "stopped" | "state";
-  text: string; // state: thinking/speaking/ready
+  type: "you" | "understood" | "partial" | "reply" | "announce" | "stopped" | "state";
+  text: string; // state: thinking/speaking/ready; partial: the reply so far
   source: string; // you: voice/text/web; reply: skill/llm/reset/error
   who: string;
   time: number;

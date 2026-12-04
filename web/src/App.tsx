@@ -69,7 +69,13 @@ export function App() {
   }, [theme]);
 
   const addEvent = useCallback((e: AssistantEvent) => {
-    setEvents((prev) => (e.id > 0 && prev.some((p) => p.id === e.id) ? prev : [...prev, e].slice(-500)));
+    setEvents((prev) => {
+      if (e.id > 0 && prev.some((p) => p.id === e.id)) return prev;
+      // A streaming reply: each "partial" holds the whole reply so far and
+      // replaces the last one; the finished "reply" replaces them all.
+      const kept = e.type === "partial" || e.type === "reply" ? prev.filter((p) => p.type !== "partial") : prev;
+      return [...kept, e].slice(-500);
+    });
   }, []);
 
   // Status, skills and history once; then live events from the last one we saw.
@@ -342,6 +348,7 @@ function Line({ e, name }: { e: AssistantEvent; name: string }) {
           </div>
         </div>
       );
+    case "partial":
     case "reply":
       return (
         <div className="row them">
@@ -351,7 +358,7 @@ function Line({ e, name }: { e: AssistantEvent; name: string }) {
               {e.source === "skill" && <span className="tag">skill</span>}
             </span>
             {e.text}
-            <span className="meta">{time(e.time)}</span>
+            {e.type === "partial" ? <span className="caret" aria-hidden="true" /> : <span className="meta">{time(e.time)}</span>}
           </div>
         </div>
       );

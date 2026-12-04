@@ -4,6 +4,10 @@
 #include "Models.hpp"
 
 #include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <optional>
 #include <expected>
 #include <filesystem>
 #include <map>
@@ -15,6 +19,40 @@
 
 namespace hc {
 
+/// Text handed to speech while it is still being written (an LLM reply
+/// streaming in). Complete sentences are passed on as soon as they end, so
+/// the first one can be spoken while the rest are still on their way.
+/// Thread-safe: one thread adds, another takes.
+class SpeechFeed {
+public:
+    /// Appends text. False once the listener has gone (speech was
+    /// interrupted): stop producing.
+    bool Add(std::string_view delta);
+    /// Passes text on as it is, unsplit (a whole reply known up front).
+    void AddWhole(std::string_view text);
+    /// No more text: whatever is left is passed on.
+    void Finish();
+    /// Blocks for the next piece; nullopt once finished and drained.
+    std::optional<std::string> Next();
+    /// The consumer stops listening; Add returns false from now on.
+    void Cancel();
+    [[nodiscard]] bool Cancelled() const;
+
+    /// Where a piece can end in buf: after the last ". ", "! ", "? " or
+    /// newline outside [[lang:...]] markup, once at least minChars have
+    /// gathered. npos if nowhere yet. Exposed for tests.
+    static std::size_t SplitPoint(std::string_view buf, std::size_t minChars);
+
+private:
+    mutable std::mutex mutex_;
+    std::condition_variable cv_;
+    std::string buffer_;
+    std::deque<std::string> pieces_;
+    bool finished_ = false;
+    bool cancelled_ = false;
+    bool first_ = true;  // the first piece goes out as soon as it's a sentence
+};
+
 /// Text-to-speech. Engines only render a sentence to a WAV file; Say()
 /// pipelines rendering of sentence N+1 with playback of sentence N so speech
 /// starts after the first sentence instead of after the whole reply.
@@ -22,6 +60,11 @@ class Speech {
 public:
     virtual ~Speech();
     std::expected<void, std::string> Say(std::string_view text);
+    /// Speaks text while produce is still writing it: produce runs on its own
+    /// thread and adds to the feed; each finished sentence is rendered and
+    /// played as soon as it can be. Returns once everything is said (or
+    /// Interrupt is called, which also cancels the feed).
+    std::expected<void, std::string> SayStreamed(const std::function<void(SpeechFeed&)>& produce);
 
     /// Renders a short phrase ahead of time so SayPrepared plays it with no
     /// synthesis delay (the "Yes?" after a bare wake word).
@@ -32,7 +75,7 @@ public:
     /// Stops the Say() in progress (from another thread): the current
     /// sentence is cut off and the rest are skipped. Cleared when the next
     /// Say starts.
-    void Interrupt() { interrupted_ = true; }
+    void Interrupt();
     [[nodiscard]] bool Interrupted() const { return interrupted_; }
 
 protected:
@@ -50,6 +93,8 @@ protected:
 private:
     std::filesystem::path workDir_;
     std::atomic<bool> interrupted_{false};
+    std::mutex feedMutex_;
+    SpeechFeed* feed_ = nullptr;  // the SayStreamed in progress, so Interrupt can stop its writer too
     std::mutex preparedMutex_;
     std::map<std::string, std::filesystem::path, std::less<>> prepared_;
 };

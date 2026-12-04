@@ -87,10 +87,12 @@ public:
         Kind kind = Kind::Skill;
         std::string text{};        // what to say (may hold [[lang:...]] voice markup)
         std::string understoodAs{};  // the tidied or follow-up request, if it changed
+        bool streamed = false;       // text already went to onText as it was written
     };
     /// Routes a request: routines, skills, follow-ups, the tidy-up model,
-    /// then the LLM. Thread-safe; speaks nothing.
-    Response Respond(const std::string& question);
+    /// then the LLM. Thread-safe; speaks nothing. With onText, an LLM reply
+    /// is handed over as it is written (Response::streamed).
+    Response Respond(const std::string& question, const TextSink& onText = {});
     /// A request from the web page: reported like a spoken one, and spoken
     /// on this PC too if `speak`. A leading wake phrase is ignored.
     Response Ask(std::string_view text, bool speak);
@@ -120,6 +122,10 @@ private:
     void Report(const Response& r);
     void Emit(Event event) const;
     void Say(std::string_view text);
+    /// Speaks what produce writes, as it writes it; with barge-in.
+    void SayStreamed(const std::function<void(SpeechFeed&)>& produce);
+    /// Answers question, speaking an LLM reply as it streams in.
+    Response RespondAloud(const std::string& question, bool bargeIn);
     void Cue(std::initializer_list<float> hz);
     /// The wake chime (if on) plus a short spoken "Yes?" so you know it heard.
     void Acknowledge();

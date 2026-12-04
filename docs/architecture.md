@@ -248,8 +248,16 @@ first question doesn't wait for a cold model to load.
 
 ## Speech out
 
-Rendering and playback overlap, so you hear the first sentence while the
-rest is still being synthesised. Replies can carry foreign-language parts
+LLM replies are streamed (Ollama's NDJSON, the Anthropic API's server-sent
+events) straight into speech, so you hear the first sentence while the model
+is still writing the second. `Speech::SayStreamed` runs three stages: the
+writer (the LLM call) adds text to a `SpeechFeed`, which passes on each
+finished sentence; a render thread turns sentences into WAVs; and the
+calling thread plays them in order. Rendering and playback overlap too, so
+you hear one sentence while the next is being synthesised. Interrupting
+(barge-in, "stop", the page's Stop button) cancels the feed, which stops
+the model mid-reply; what it had said stays in the conversation. Skill
+answers go through the same path in one piece. Replies can carry foreign-language parts
 as `[[fr:merci beaucoup|mehr-see boh-koo]]`. Those parts are spoken in a
 Piper voice for that language when there is one (else the romanised text in
 the usual voice), and shown on the console as "merci beaucoup (mehr-see
@@ -263,7 +271,7 @@ sequenceDiagram
     participant Q as Ready queue
     participant D as Speaker (miniaudio)
 
-    A->>R: Say(reply): SplitVoices, then sentences
+    A->>R: SpeechFeed: each finished sentence as the LLM writes it,<br/>then SplitVoices and sentences
     loop each sentence or foreign part
         R->>E: render in the main voice, or ForeignVoice(lang)
         E-->>R: sN.wav

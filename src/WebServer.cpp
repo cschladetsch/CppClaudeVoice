@@ -92,9 +92,19 @@ struct WebServer::Impl {
     void Push(const Assistant::Event& e) {
         {
             std::scoped_lock lock{mutex};
+            // A streaming reply arrives a few words at a time: keep one
+            // "partial" event holding everything so far (re-sent with a new
+            // id each time) rather than hundreds of fragments.
+            std::string text = e.text;
+            if (e.type == "partial" && !events.empty() && events.back()["type"] == "partial") {
+                text = events.back()["text"].get<std::string>() + text;
+                events.pop_back();
+            } else if (e.type == "reply") {
+                std::erase_if(events, [](const json& old) { return old["type"] == "partial"; });
+            }
             events.push_back(json{{"id", nextId++},
                                   {"type", e.type},
-                                  {"text", e.text},
+                                  {"text", std::move(text)},
                                   {"source", e.source},
                                   {"who", e.who},
                                   {"time", NowMs()}});

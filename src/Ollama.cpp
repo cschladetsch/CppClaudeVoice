@@ -3,6 +3,7 @@
 #include "ChatHistory.hpp"
 
 #include "Http.hpp"
+#include "StreamText.hpp"
 
 #include <spdlog/spdlog.h>
 
@@ -25,7 +26,7 @@ void OllamaClient::Remember(std::string_view userText, std::string_view reply) {
     TrimHistory(history_, options_.maxTurns);
 }
 
-json OllamaClient::BuildRequest() const {
+json OllamaClient::BuildRequest(bool stream) const {
     json messages = json::array();
     if (!options_.systemPrompt.empty()) {
         messages.push_back({{"role", "system"}, {"content", options_.systemPrompt}});
@@ -35,7 +36,7 @@ json OllamaClient::BuildRequest() const {
     json body{
         {"model", options_.model},
         {"messages", std::move(messages)},
-        {"stream", false},
+        {"stream", stream},
         {"options", {{"num_ctx", options_.numCtx}}},
         {"keep_alive", "30m"},  // stay loaded between questions: reloading takes seconds
     };
@@ -101,6 +102,34 @@ std::expected<std::vector<std::string>, std::string> OllamaClient::ListModels() 
     return names;
 }
 
+bool OllamaClient::DropThinkIfRejected(int status, std::string_view body) {
+    if (status != 400 || !sendThink_ || body.find("think") == std::string_view::npos) return false;
+    // Models without a reasoning mode reject the "think" field; drop it for good.
+    spdlog::debug("{} does not support 'think'; retrying without it", options_.model);
+    sendThink_ = false;
+    return true;
+}
+
+std::string OllamaClient::Unreachable(std::string_view error) const {
+    return std::format("cannot reach Ollama at {} ({}). Is 'ollama serve' running?", options_.baseUrl, error);
+}
+
+std::string OllamaClient::HttpError(int status, std::string_view body) {
+    auto err = json::parse(body, nullptr, false);
+    const std::string detail =
+        !err.is_discarded() && err.contains("error") ? err.value("error", "") : std::string{body.substr(0, 300)};
+    return std::format("Ollama HTTP {}: {}", status, detail);
+}
+
+std::expected<ChatReply, std::string> OllamaClient::Finish(ChatReply reply) {
+    // Store only the answer: earlier reasoning would just eat context.
+    history_.push_back({{"role", "assistant"}, {"content", reply.text}});
+    TrimHistory(history_, options_.maxTurns);
+    if (reply.text.empty()) reply.text = "I don't have anything to add.";
+    spdlog::debug("DeepSeek ({}, {}): {}", reply.model, reply.stopReason, reply.text);
+    return reply;
+}
+
 std::expected<ChatReply, std::string> OllamaClient::Ask(std::string_view userText) {
     history_.push_back({{"role", "user"}, {"content", userText}});
     auto rollback = [this](std::string error) {
@@ -111,34 +140,93 @@ std::expected<ChatReply, std::string> OllamaClient::Ask(std::string_view userTex
     const std::string url = options_.baseUrl + "/api/chat";
 
     auto response = HttpPost(url, headers, BuildRequest().dump(), options_.timeout);
-    if (response && response->status == 400 && sendThink_ && response->body.find("think") != std::string::npos) {
-        // Models without a reasoning mode reject the "think" field; drop it for good.
-        spdlog::debug("{} does not support 'think'; retrying without it", options_.model);
-        sendThink_ = false;
+    if (response && DropThinkIfRejected(response->status, response->body)) {
         response = HttpPost(url, headers, BuildRequest().dump(), options_.timeout);
     }
-    if (!response) {
-        return rollback(std::format("cannot reach Ollama at {} ({}). Is 'ollama serve' running?", options_.baseUrl,
-                                    response.error()));
-    }
-    if (response->status != 200) {
-        auto err = json::parse(response->body, nullptr, false);
-        const std::string detail =
-            !err.is_discarded() && err.contains("error") ? err.value("error", "") : response->body.substr(0, 300);
-        return rollback(std::format("Ollama HTTP {}: {}", response->status, detail));
-    }
+    if (!response) return rollback(Unreachable(response.error()));
+    if (response->status != 200) return rollback(HttpError(response->status, response->body));
 
     auto parsed = json::parse(response->body, nullptr, false);
     if (parsed.is_discarded()) return rollback("Ollama returned invalid JSON");
     auto reply = ParseResponse(parsed);
     if (!reply) return rollback(reply.error());
+    return Finish(std::move(*reply));
+}
 
-    // Store only the answer: earlier reasoning would just eat context.
-    history_.push_back({{"role", "assistant"}, {"content", reply->text}});
-    TrimHistory(history_, options_.maxTurns);
-    if (reply->text.empty()) reply->text = "I don't have anything to add.";
-    spdlog::debug("DeepSeek ({}, {}): {}", reply->model, reply->stopReason, reply->text);
-    return reply;
+OllamaClient::StreamPiece OllamaClient::ParseStreamLine(std::string_view line) {
+    StreamPiece piece;
+    auto parsed = json::parse(line, nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object()) {
+        piece.error = "Ollama sent a line that isn't JSON";
+        return piece;
+    }
+    if (parsed.contains("error")) {
+        piece.error = parsed["error"].is_string() ? parsed["error"].get<std::string>() : parsed["error"].dump();
+        return piece;
+    }
+    if (parsed.contains("message") && parsed["message"].is_object()) {
+        piece.text = parsed["message"].value("content", "");
+    }
+    piece.done = parsed.value("done", false);
+    piece.model = parsed.value("model", "");
+    piece.doneReason = parsed.value("done_reason", "");
+    return piece;
+}
+
+std::expected<ChatReply, std::string> OllamaClient::AskStreaming(std::string_view userText, const TextSink& onText) {
+    history_.push_back({{"role", "user"}, {"content", userText}});
+    auto rollback = [this](std::string error) {
+        history_.erase(history_.end() - 1);
+        return std::unexpected(std::move(error));
+    };
+    const std::array<Header, 1> headers{{{"content-type", "application/json"}}};
+    const std::string url = options_.baseUrl + "/api/chat";
+
+    ChatReply reply;
+    std::string raw;  // everything received, <think> included, for the history
+    std::string streamError;
+    bool stopped = false;
+    auto post = [&] {
+        LineSplitter lines;
+        ThinkFilter visible;
+        raw.clear();
+        auto deliver = [&](std::string_view line) {
+            if (line.empty()) return true;
+            auto piece = ParseStreamLine(line);
+            if (!piece.error.empty()) {
+                streamError = piece.error;
+                return false;
+            }
+            raw += piece.text;
+            if (piece.done) {
+                reply.model = piece.model;
+                reply.stopReason = piece.doneReason;
+            }
+            if (auto shown = visible.Feed(piece.text); !shown.empty() && onText && !onText(shown)) {
+                stopped = true;
+                return false;
+            }
+            return true;
+        };
+        auto response = HttpPostStream(
+            url, headers, BuildRequest(true).dump(),
+            [&](std::span<const char> chunk) { return lines.Feed(chunk, deliver); }, options_.timeout);
+        if (response && response->status == 200 && streamError.empty() && !stopped) {
+            const std::string last = lines.Rest();
+            deliver(last);
+            if (auto tail = visible.Finish(); !tail.empty() && onText) onText(tail);
+        }
+        return response;
+    };
+
+    auto response = post();
+    if (response && DropThinkIfRejected(response->status, response->body)) response = post();
+    if (!response) return rollback(Unreachable(response.error()));
+    if (response->status != 200) return rollback(HttpError(response->status, response->body));
+    if (!streamError.empty()) return rollback(std::format("Ollama: {}", streamError));
+    if (stopped) reply.stopReason = "interrupted";
+    reply.text = StripThinking(raw);
+    return Finish(std::move(reply));
 }
 
 std::expected<std::string, std::string> OllamaAskOnce(const OllamaOptions& options, std::string_view prompt,

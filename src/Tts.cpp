@@ -164,25 +164,124 @@ std::expected<void, std::string> Speech::SayPrepared(std::string_view phrase) {
     return speaker::PlayFile(wav, &interrupted_);
 }
 
+bool SpeechFeed::Add(std::string_view delta) {
+    {
+        std::scoped_lock lock{mutex_};
+        if (cancelled_) return false;
+        buffer_.append(delta);
+        // Hold the first piece only until it is a sentence; later ones gather
+        // a little more so the voice doesn't stop and start on every clause.
+        const auto at = SplitPoint(buffer_, first_ ? 12 : 60);
+        if (at == std::string::npos) return true;
+        pieces_.push_back(buffer_.substr(0, at));
+        buffer_.erase(0, at);
+        first_ = false;
+    }
+    cv_.notify_one();
+    return true;
+}
+
+void SpeechFeed::AddWhole(std::string_view text) {
+    {
+        std::scoped_lock lock{mutex_};
+        if (cancelled_) return;
+        pieces_.emplace_back(text);
+    }
+    cv_.notify_one();
+}
+
+void SpeechFeed::Finish() {
+    {
+        std::scoped_lock lock{mutex_};
+        if (buffer_.find_first_not_of(" \t\r\n") != std::string::npos) pieces_.push_back(std::move(buffer_));
+        buffer_.clear();
+        finished_ = true;
+    }
+    cv_.notify_all();
+}
+
+std::optional<std::string> SpeechFeed::Next() {
+    std::unique_lock lock{mutex_};
+    cv_.wait(lock, [&] { return !pieces_.empty() || finished_ || cancelled_; });
+    if (cancelled_ || pieces_.empty()) return std::nullopt;
+    std::string piece = std::move(pieces_.front());
+    pieces_.pop_front();
+    return piece;
+}
+
+void SpeechFeed::Cancel() {
+    {
+        std::scoped_lock lock{mutex_};
+        cancelled_ = true;
+    }
+    cv_.notify_all();
+}
+
+bool SpeechFeed::Cancelled() const {
+    std::scoped_lock lock{mutex_};
+    return cancelled_;
+}
+
+std::size_t SpeechFeed::SplitPoint(std::string_view buf, std::size_t minChars) {
+    std::size_t best = std::string_view::npos;
+    int depth = 0;  // inside [[lang:...]]
+    for (std::size_t i = 0; i < buf.size(); ++i) {
+        if (buf.substr(i, 2) == "[[") {
+            ++depth;
+            ++i;
+            continue;
+        }
+        if (depth > 0) {
+            if (buf.substr(i, 2) == "]]") {
+                --depth;
+                ++i;
+            }
+            continue;
+        }
+        const char c = buf[i];
+        std::size_t end = std::string_view::npos;
+        if (c == '\n') {
+            end = i + 1;
+        } else if ((c == '.' || c == '!' || c == '?') && i + 1 < buf.size() &&
+                   std::isspace(static_cast<unsigned char>(buf[i + 1]))) {
+            end = i + 1;
+        }
+        if (end != std::string_view::npos && end >= minChars) best = end;
+    }
+    return best;
+}
+
+void Speech::Interrupt() {
+    interrupted_ = true;
+    std::scoped_lock lock{feedMutex_};
+    if (feed_) feed_->Cancel();  // also ends a wait for the LLM's first words
+}
+
 std::expected<void, std::string> Speech::Say(std::string_view text) {
+    return SayStreamed([text](SpeechFeed& feed) { feed.AddWhole(text); });
+}
+
+std::expected<void, std::string> Speech::SayStreamed(const std::function<void(SpeechFeed&)>& produce) {
     interrupted_ = false;
     struct Line {
         std::string lang;  // "" = usual voice
         std::string text;
         std::string fallback;
     };
-    std::vector<Line> sentences;
-    for (const auto& part : SplitVoices(text)) {
-        if (!part.lang.empty() && CanSpeak(part.lang)) {
-            sentences.push_back({part.lang, part.text, part.fallback});
-            continue;
+    auto toLines = [this](std::string_view text) {
+        std::vector<Line> lines;
+        for (const auto& part : SplitVoices(text)) {
+            if (!part.lang.empty() && CanSpeak(part.lang)) {
+                lines.push_back({part.lang, part.text, part.fallback});
+                continue;
+            }
+            const std::string said =
+                part.lang.empty() ? part.text : (part.fallback.empty() ? part.text : part.fallback);
+            // A short plain piece ("is") joins the line before it rather than standing alone.
+            for (auto& s : SplitSentences(SpeakableText(said))) lines.push_back({{}, std::move(s), {}});
         }
-        const std::string said = part.lang.empty() ? part.text : (part.fallback.empty() ? part.text : part.fallback);
-        auto split = SplitSentences(SpeakableText(said));
-        // A short plain piece ("is") joins the line before it rather than standing alone.
-        for (auto& s : split) sentences.push_back({{}, std::move(s), {}});
-    }
-    if (sentences.empty()) return {};
+        return lines;
+    };
 
     struct Rendered {
         fs::path wav;
@@ -191,27 +290,53 @@ std::expected<void, std::string> Speech::Say(std::string_view text) {
     std::mutex mutex;
     std::condition_variable cv;
     std::deque<Rendered> ready;
-    bool producerDone = false;
+    bool rendererDone = false;
+    SpeechFeed feed;
+    {
+        std::scoped_lock lock{feedMutex_};
+        feed_ = &feed;
+    }
+    struct Detach {
+        Speech& self;
+        ~Detach() {
+            std::scoped_lock lock{self.feedMutex_};
+            self.feed_ = nullptr;
+        }
+    } detach{*this};
 
-    std::jthread producer([&](std::stop_token stop) {
-        for (std::size_t i = 0; i < sentences.size() && !stop.stop_requested(); ++i) {
-            Rendered r{.wav = WorkDir() / std::format("s{}.wav", i), .error = std::nullopt};
-            const Line& line = sentences[i];
-            if (line.lang.empty()) {
-                if (auto ok = Render(line.text, r.wav); !ok) r.error = ok.error();
-            } else if (auto ok = RenderIn(line.lang, line.text, r.wav); !ok) {
-                spdlog::warn("tts: no {} voice ({}); saying it in the usual voice", line.lang, ok.error());
-                const std::string backup = SpeakableText(line.fallback.empty() ? line.text : line.fallback);
-                if (auto again = Render(backup, r.wav); !again) r.error = again.error();
+    // Three stages: produce writes text, the renderer turns finished
+    // sentences into WAVs, and this thread plays them in order.
+    std::jthread writer([&] {
+        try {
+            produce(feed);
+        } catch (const std::exception& e) {
+            spdlog::error("speech: {}", e.what());
+        }
+        feed.Finish();
+    });
+    std::jthread renderer([&](std::stop_token stop) {
+        std::size_t n = 0;
+        while (auto piece = feed.Next()) {
+            for (const Line& line : toLines(*piece)) {
+                if (stop.stop_requested()) break;
+                Rendered r{.wav = WorkDir() / std::format("s{}.wav", n++), .error = std::nullopt};
+                if (line.lang.empty()) {
+                    if (auto ok = Render(line.text, r.wav); !ok) r.error = ok.error();
+                } else if (auto ok = RenderIn(line.lang, line.text, r.wav); !ok) {
+                    spdlog::warn("tts: no {} voice ({}); saying it in the usual voice", line.lang, ok.error());
+                    const std::string backup = SpeakableText(line.fallback.empty() ? line.text : line.fallback);
+                    if (auto again = Render(backup, r.wav); !again) r.error = again.error();
+                }
+                {
+                    std::scoped_lock lock{mutex};
+                    ready.push_back(std::move(r));
+                }
+                cv.notify_one();
             }
-            {
-                std::scoped_lock lock{mutex};
-                ready.push_back(std::move(r));
-            }
-            cv.notify_one();
+            if (stop.stop_requested()) break;
         }
         std::scoped_lock lock{mutex};
-        producerDone = true;
+        rendererDone = true;
         cv.notify_one();
     });
 
@@ -220,13 +345,13 @@ std::expected<void, std::string> Speech::Say(std::string_view text) {
         Rendered next;
         {
             std::unique_lock lock{mutex};
-            cv.wait(lock, [&] { return !ready.empty() || producerDone; });
+            cv.wait(lock, [&] { return !ready.empty() || rendererDone; });
             if (ready.empty()) break;
             next = std::move(ready.front());
             ready.pop_front();
         }
         std::error_code ec;
-        if (interrupted_) {  // barged in: stop rendering and drop what's left
+        if (interrupted_) {  // barged in: stop the writer and renderer, drop what's left
             fs::remove(next.wav, ec);
             break;
         }
@@ -238,6 +363,14 @@ std::expected<void, std::string> Speech::Say(std::string_view text) {
             if (auto ok = speaker::PlayFile(next.wav, &interrupted_); !ok && !firstError) firstError = ok.error();
             fs::remove(next.wav, ec);
         }
+    }
+    feed.Cancel();
+    renderer.request_stop();
+    renderer.join();
+    writer.join();
+    {
+        std::error_code ec;
+        for (const auto& r : ready) fs::remove(r.wav, ec);
     }
     if (firstError) return std::unexpected(*firstError);
     return {};

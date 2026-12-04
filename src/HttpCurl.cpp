@@ -95,6 +95,62 @@ std::expected<HttpResponse, std::string> HttpRequest(std::string_view method, st
     return response;
 }
 
+namespace {
+
+struct StreamTarget {
+    CURL* curl;
+    const BodySink* sink;
+    HttpResponse* response;
+    bool stopped = false;
+};
+
+std::size_t StreamOrCollect(char* data, std::size_t size, std::size_t n, void* user) {
+    auto& t = *static_cast<StreamTarget*>(user);
+    long status = 0;
+    curl_easy_getinfo(t.curl, CURLINFO_RESPONSE_CODE, &status);
+    if (status != 200) {
+        t.response->body.append(data, size * n);
+        return size * n;
+    }
+    if ((*t.sink)(std::span<const char>{data, size * n})) return size * n;
+    t.stopped = true;
+    return 0;  // curl ends the transfer with CURLE_WRITE_ERROR
+}
+
+}  // namespace
+
+std::expected<HttpResponse, std::string> HttpPostStream(std::string_view url, std::span<const Header> headers,
+                                                        std::string_view body, const BodySink& sink,
+                                                        std::chrono::seconds timeout) {
+    Easy curl = MakeEasy();
+    if (!curl) return std::unexpected("curl_easy_init failed");
+    Slist list{nullptr, &curl_slist_free_all};
+    for (const auto& h : headers) {
+        list.reset(curl_slist_append(list.release(), std::format("{}: {}", h.name, h.value).c_str()));
+    }
+    const std::string urlZ{url};
+    HttpResponse response;
+    StreamTarget target{.curl = curl.get(), .sink = &sink, .response = &response};
+    char errbuf[CURL_ERROR_SIZE]{};
+    curl_easy_setopt(curl.get(), CURLOPT_URL, urlZ.c_str());
+    curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, list.get());
+    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, body.data());
+    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(body.size()));
+    curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "hey-computer/0.1");
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, &StreamOrCollect);
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &target);
+    curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT, static_cast<long>(timeout.count()));
+    curl_easy_setopt(curl.get(), CURLOPT_ERRORBUFFER, errbuf);
+    curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
+    if (CURLcode rc = curl_easy_perform(curl.get()); rc != CURLE_OK && !(rc == CURLE_WRITE_ERROR && target.stopped)) {
+        return std::unexpected(CurlError(rc, errbuf));
+    }
+    long status = 0;
+    curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
+    response.status = static_cast<int>(status);
+    return response;
+}
+
 std::expected<int, std::string> HttpGet(std::string_view url, const BodySink& sink,
                                         const ProgressFn& progress, std::chrono::seconds timeout) {
     Easy curl = MakeEasy();

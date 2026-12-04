@@ -40,6 +40,14 @@ std::expected<HttpResponse, std::string> HttpPost(std::string_view url,
                                                   std::string_view body,
                                                   std::chrono::seconds timeout);
 
+/// POST whose answer arrives a piece at a time (server-sent events, NDJSON):
+/// a 200 body goes to sink as it arrives and is not kept. Any other status's
+/// body is collected into the returned response instead. The sink returning
+/// false ends the transfer early; that is not an error.
+std::expected<HttpResponse, std::string> HttpPostStream(std::string_view url, std::span<const Header> headers,
+                                                        std::string_view body, const BodySink& sink,
+                                                        std::chrono::seconds timeout);
+
 /// Streams a GET (following redirects) into sink. Returns the final HTTP
 /// status. A zero timeout means no overall limit (large model downloads).
 std::expected<int, std::string> HttpGet(std::string_view url, const BodySink& sink,

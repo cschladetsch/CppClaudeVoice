@@ -26,6 +26,7 @@ add_executable(hc_tests
     SegmenterTests.cpp
     SkillsTests.cpp
     SleepTests.cpp
+    StreamingTests.cpp
     SttTests.cpp
     TtsTests.cpp
     VolumeTests.cpp

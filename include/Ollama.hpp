@@ -36,6 +36,7 @@ public:
     explicit OllamaClient(OllamaOptions options);
 
     std::expected<ChatReply, std::string> Ask(std::string_view userText) override;
+    std::expected<ChatReply, std::string> AskStreaming(std::string_view userText, const TextSink& onText) override;
     void Remember(std::string_view userText, std::string_view reply) override;
     void Reset() override;
     [[nodiscard]] std::size_t Turns() const override { return history_.size() / 2; }
@@ -45,14 +46,29 @@ public:
     std::expected<std::vector<std::string>, std::string> ListModels() const;
 
     // Exposed for tests.
-    [[nodiscard]] nlohmann::json BuildRequest() const;
+    [[nodiscard]] nlohmann::json BuildRequest(bool stream = false) const;
     static std::expected<ChatReply, std::string> ParseResponse(const nlohmann::json& response);
+    /// One NDJSON line of a streamed /api/chat answer.
+    struct StreamPiece {
+        std::string text;  // the next few words (may hold <think> markup)
+        bool done = false;
+        std::string model;
+        std::string doneReason;
+        std::string error;
+    };
+    static StreamPiece ParseStreamLine(std::string_view line);
     /// Removes <think>...</think> reasoning that some model templates inline.
     static std::string StripThinking(std::string_view text);
     /// "deepseek-r1" matches "deepseek-r1:latest", as Ollama itself does.
     static bool HasModel(const std::vector<std::string>& pulled, std::string_view wanted);
 
 private:
+    /// The 400 "does not support thinking" retry, shared by Ask and AskStreaming.
+    bool DropThinkIfRejected(int status, std::string_view body);
+    std::expected<ChatReply, std::string> Finish(ChatReply reply);
+    std::string Unreachable(std::string_view error) const;
+    static std::string HttpError(int status, std::string_view body);
+
     OllamaOptions options_;
     bool sendThink_ = true;  // cleared if the model rejects the "think" field
     nlohmann::json history_ = nlohmann::json::array();
