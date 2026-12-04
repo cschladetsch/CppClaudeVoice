@@ -1,5 +1,7 @@
 #include "WebServer.hpp"
 
+#include "Http.hpp"
+
 #include "Paths.hpp"
 
 #include <httplib.h>
@@ -88,6 +90,7 @@ struct WebServer::Impl {
     std::jthread speaker;
 
     Impl(Assistant& a, const Config& c, Info i) : assistant(a), config(c), info(std::move(i)) {}
+    const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
 
     void Push(const Assistant::Event& e) {
         {
@@ -151,6 +154,38 @@ struct WebServer::Impl {
                     {"skills", info.skills.size()}};
     }
 
+    json Health() const {
+        const auto h = assistant.GetHealth();
+        json recent = json::array();
+        for (const auto& t : h.recent) {
+            recent.push_back({{"at", std::chrono::duration_cast<std::chrono::milliseconds>(t.at.time_since_epoch()).count()},
+                              {"request", t.request},
+                              {"route", t.route},
+                              {"heardMs", t.heardMs},
+                              {"answerMs", t.answerMs},
+                              {"speakingMs", t.speakingMs},
+                              {"totalMs", t.totalMs}});
+        }
+        // Ollama: is it up, and which models are loaded right now?
+        json ollama{{"url", config.ollamaUrl}, {"reachable", false}, {"loaded", json::array()}};
+        if (auto ps = HttpGetText(config.ollamaUrl + "/api/ps", std::chrono::seconds{2})) {
+            ollama["reachable"] = true;
+            auto parsed = json::parse(*ps, nullptr, false);
+            if (!parsed.is_discarded()) {
+                for (const auto& m : parsed.value("models", json::array())) ollama["loaded"].push_back(m.value("name", ""));
+            }
+        } else {
+            ollama["error"] = ps.error();
+        }
+        return json{{"uptimeS", std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count()},
+                    {"mode", info.mode},
+                    {"listening", h.voice},
+                    {"voiceDetector", h.voiceDetector},
+                    {"skippedNoise", h.skippedNoise},
+                    {"ollama", std::move(ollama)},
+                    {"recent", std::move(recent)}};
+    }
+
     json Skills() const {
         json out = json::array();
         for (const auto& s : info.skills) {
@@ -208,6 +243,7 @@ struct WebServer::Impl {
 
         server.Get("/api/status", [this](const httplib::Request&, httplib::Response& res) { SendJson(res, Status()); });
         server.Get("/api/skills", [this](const httplib::Request&, httplib::Response& res) { SendJson(res, Skills()); });
+        server.Get("/api/health", [this](const httplib::Request&, httplib::Response& res) { SendJson(res, Health()); });
         server.Get("/api/history", [this](const httplib::Request&, httplib::Response& res) { SendJson(res, Since(0)); });
 
         server.Get("/api/events", [this](const httplib::Request& req, httplib::Response& res) {

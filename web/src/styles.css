@@ -394,6 +394,60 @@ button:disabled {
   padding: 8px;
 }
 
+/* health */
+.health .checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.health .checks li {
+  padding: 6px 8px 6px 22px;
+  position: relative;
+  font-weight: 600;
+  font-size: 14px;
+}
+.health .checks li::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 12px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.health .checks li.ok::before {
+  background: #2e9d5b;
+}
+.health .checks li.bad::before {
+  background: #d14b4b;
+}
+.health .desc {
+  display: block;
+  font-weight: 400;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.timings {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.timings td {
+  padding: 4px;
+  border-top: 1px solid var(--line);
+  white-space: nowrap;
+  text-align: right;
+}
+.timings td.req {
+  text-align: left;
+  white-space: normal;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* composer */
 .composer {
   border-top: 1px solid var(--line);

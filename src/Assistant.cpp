@@ -279,7 +279,9 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
 
     // Idle: is this the wake phrase?
     const auto head = pcm.first(std::min(pcm.size(), kWakeWindow));
+    const auto wakeStart = std::chrono::steady_clock::now();
     auto heard = ears_->wake.Transcribe(head, wakePrompt_);
+    heardMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - wakeStart).count();
     if (!heard) {
         spdlog::error("{}", heard.error());
         return;
@@ -313,7 +315,10 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
 }
 
 std::string Assistant::Question(std::span<const float> pcm) {
+    const auto start = std::chrono::steady_clock::now();
     auto text = ears_->stt.Transcribe(pcm, wakePrompt_);
+    heardMs_ = std::max(heardMs_, 0LL) +
+               std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
     if (!text) {
         spdlog::error("{}", text.error());
         return {};
@@ -474,12 +479,19 @@ void Assistant::Answer(const std::string& question) {
 Assistant::Response Assistant::RespondAloud(const std::string& question, bool bargeIn) {
     // The answer is spoken while it is being worked out: an LLM reply starts
     // playing at its first sentence instead of after the last.
+    using SteadyClock = std::chrono::steady_clock;
+    const auto start = SteadyClock::now();
+    auto since = [start] {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now() - start).count();
+    };
+    Timing timing{.at = std::chrono::system_clock::now(), .request = question, .heardMs = std::exchange(heardMs_, -1)};
     Response r;
     bool speaking = false;
     auto produce = [&](SpeechFeed& feed) {
         r = Respond(question, [&](std::string_view delta) {
             if (!speaking) {
                 speaking = true;
+                timing.answerMs = since();
                 Emit({.type = "state", .text = "speaking"});
             }
             Emit({.type = "partial", .text = DisplayText(delta), .source = "llm", .who = llm_.Name()});
@@ -490,19 +502,54 @@ Assistant::Response Assistant::RespondAloud(const std::string& question, bool ba
             return;
         }
         if (!r.streamed) {
+            timing.answerMs = since();
             Report(r);
             Emit({.type = "state", .text = "speaking"});
             feed.AddWhole(r.text);
         }
     };
+    auto sounded = [&] { timing.speakingMs = since(); };
     if (bargeIn) {
-        SayStreamed(produce);
+        SayStreamed(produce, sounded);
     } else {
         std::scoped_lock lock{speakMutex_};
-        if (auto ok = speech_.SayStreamed(produce); !ok) spdlog::error("speech: {}", ok.error());
+        if (auto ok = speech_.SayStreamed(produce, sounded); !ok) spdlog::error("speech: {}", ok.error());
     }
     if (r.streamed) Report(r);  // the console shows it once it's complete
+    timing.totalMs = since();
+    timing.route = KindName(r.kind);
+    Record(std::move(timing));
     return r;
+}
+
+std::string_view Assistant::KindName(Response::Kind kind) {
+    switch (kind) {
+        case Response::Kind::Stop: return "stop";
+        case Response::Kind::Reset: return "reset";
+        case Response::Kind::Skill: return "skill";
+        case Response::Kind::Llm: return "llm";
+        case Response::Kind::Error: return "error";
+    }
+    return "?";
+}
+
+void Assistant::Record(Timing t) {
+    auto ms = [](long long v) { return v < 0 ? std::string{"-"} : std::format("{} ms", v); };
+    spdlog::info("timing ({}): heard {}, answered {}, speaking {}, done {}", t.route, ms(t.heardMs), ms(t.answerMs),
+                 ms(t.speakingMs), ms(t.totalMs));
+    std::scoped_lock lock{timingsMutex_};
+    timings_.push_back(std::move(t));
+    while (timings_.size() > 20) timings_.pop_front();
+}
+
+Assistant::Health Assistant::GetHealth() const {
+    Health h{.voice = ears_.has_value(),
+             .voiceDetector = ears_ && ears_->vad != nullptr,
+             .skippedNoise = skippedNoise_.load(),
+             .recent = {}};
+    std::scoped_lock lock{timingsMutex_};
+    h.recent.assign(timings_.begin(), timings_.end());
+    return h;
 }
 
 Assistant::Response Assistant::Ask(std::string_view text, bool speak) {
@@ -591,10 +638,10 @@ void Assistant::Say(std::string_view text) {
     SayStreamed([text](SpeechFeed& feed) { feed.AddWhole(text); });
 }
 
-void Assistant::SayStreamed(const std::function<void(SpeechFeed&)>& produce) {
+void Assistant::SayStreamed(const std::function<void(SpeechFeed&)>& produce, const std::function<void()>& onFirstSound) {
     std::scoped_lock lock{speakMutex_};
     if (!ears_ || !config_.bargeIn) {
-        if (auto ok = speech_.SayStreamed(produce); !ok) spdlog::error("speech: {}", ok.error());
+        if (auto ok = speech_.SayStreamed(produce, onFirstSound); !ok) spdlog::error("speech: {}", ok.error());
         return;
     }
     std::optional<BargeInListener::Heard> heard;
@@ -608,7 +655,7 @@ void Assistant::SayStreamed(const std::function<void(SpeechFeed&)>& produce) {
             heard = listener.Listen(stop);
             if (heard) speech_.Interrupt();
         });
-        if (auto ok = speech_.SayStreamed(produce); !ok) spdlog::error("speech: {}", ok.error());
+        if (auto ok = speech_.SayStreamed(produce, onFirstSound); !ok) spdlog::error("speech: {}", ok.error());
     }  // stops and joins the watcher
     if (heard) {
         spdlog::info("interrupted");

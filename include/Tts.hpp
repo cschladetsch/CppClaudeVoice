@@ -64,7 +64,9 @@ public:
     /// thread and adds to the feed; each finished sentence is rendered and
     /// played as soon as it can be. Returns once everything is said (or
     /// Interrupt is called, which also cancels the feed).
-    std::expected<void, std::string> SayStreamed(const std::function<void(SpeechFeed&)>& produce);
+    /// onFirstSound is called as the first sentence starts playing (timings).
+    std::expected<void, std::string> SayStreamed(const std::function<void(SpeechFeed&)>& produce,
+                                                 const std::function<void()>& onFirstSound = {});
 
     /// Renders a short phrase ahead of time so SayPrepared plays it with no
     /// synthesis delay (the "Yes?" after a bare wake word).

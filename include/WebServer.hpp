@@ -16,6 +16,7 @@ namespace hc {
 ///
 ///   GET  /api/status   name, wake words, LLM, model, mode
 ///   GET  /api/skills   every skill, in the order they are asked
+///   GET  /api/health   Ollama up and loaded models, voice detector, recent timings
 ///   GET  /api/history  the recent events, oldest first
 ///   GET  /api/events   the same events, live (Server-Sent Events)
 ///   POST /api/ask      {"text": "...", "speak": false} -> the reply

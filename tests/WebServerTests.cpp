@@ -223,3 +223,19 @@ TEST(WebServer, PageFallbackWhenNotBuilt) {
     ASSERT_TRUE(res);
     EXPECT_EQ(res->status, 200);
 }
+
+TEST(WebServer, HealthShowsOllamaAndTimings) {
+    Rig r;
+    r.config.ollamaUrl = "http://127.0.0.1:1";  // nothing listens there
+    r.assistant->Ask("what time is it", /*speak=*/true);
+    const auto h = r.Get("/api/health");
+    EXPECT_EQ(h["mode"], "web");
+    EXPECT_EQ(h["listening"], false);
+    EXPECT_EQ(h["ollama"]["reachable"], false);
+    ASSERT_EQ(h["recent"].size(), 1u);
+    EXPECT_EQ(h["recent"][0]["route"], "skill");
+    EXPECT_EQ(h["recent"][0]["request"], "what time is it");
+    EXPECT_EQ(h["recent"][0]["heardMs"], -1);  // typed, not heard
+    EXPECT_GE(h["recent"][0]["answerMs"].get<int>(), 0);
+    EXPECT_GE(h["recent"][0]["totalMs"].get<int>(), h["recent"][0]["answerMs"].get<int>());
+}

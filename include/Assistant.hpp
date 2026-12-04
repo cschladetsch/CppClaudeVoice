@@ -14,6 +14,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <deque>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -114,6 +115,25 @@ public:
     /// The name replies are shown under ("Computer", "DeepSeek").
     [[nodiscard]] std::string Speaker(const Response& r) const;
 
+    /// How long one exchange took, stage by stage (milliseconds; -1 = didn't happen).
+    struct Timing {
+        std::chrono::system_clock::time_point at{};
+        std::string request{};
+        std::string route{};    // skill, llm, reset, error, stop
+        long long heardMs = -1;     // whisper: wake phrase and question
+        long long answerMs = -1;    // to the skill's reply or the LLM's first words
+        long long speakingMs = -1;  // to the first sound
+        long long totalMs = -1;     // to the end of the reply
+    };
+    struct Health {
+        bool voice = false;            // listening to a microphone or recording
+        bool voiceDetector = false;    // Silero on
+        std::size_t skippedNoise = 0;  // sounds the voice detector turned away
+        std::vector<Timing> recent;    // newest last
+    };
+    [[nodiscard]] Health GetHealth() const;
+    static std::string_view KindName(Response::Kind kind);
+
 private:
     enum class State { Idle, AwaitQuestion, Continue };
 
@@ -132,7 +152,7 @@ private:
     void Emit(Event event) const;
     void Say(std::string_view text);
     /// Speaks what produce writes, as it writes it; with barge-in.
-    void SayStreamed(const std::function<void(SpeechFeed&)>& produce);
+    void SayStreamed(const std::function<void(SpeechFeed&)>& produce, const std::function<void()>& onFirstSound = {});
     /// Answers question, speaking an LLM reply as it streams in.
     Response RespondAloud(const std::string& question, bool bargeIn);
     void Cue(std::initializer_list<float> hz);
@@ -171,7 +191,11 @@ private:
     Clock::time_point nextPeek_{};  // Continue: next check for real words under steady noise
     std::optional<BargeInListener::Heard> bargedIn_;  // set when the last Say was interrupted
     std::atomic<std::size_t> skippedNoise_{0};
-    std::size_t savedCount_ = 0;  // --save-utterances file numbering         // utterances the voice detector turned away
+    std::size_t savedCount_ = 0;  // --save-utterances file numbering
+    long long heardMs_ = -1;      // whisper time for the utterance being answered
+    void Record(Timing t);
+    mutable std::mutex timingsMutex_;
+    std::deque<Timing> timings_;         // utterances the voice detector turned away
     RefineFn refine_;
     RouteFn route_;
     std::string lastSkillRequest_;  // what a skill last answered, for "and tomorrow?"

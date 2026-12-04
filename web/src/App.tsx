@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, subscribe, type AssistantEvent, type Skill, type Status } from "./api";
+import { api, subscribe, type AssistantEvent, type Health, type Skill, type Status } from "./api";
 import { dictate, dictationSupported } from "./dictation";
 
 const EXAMPLES = [
@@ -53,7 +53,8 @@ export function App() {
   const [speak, setSpeak] = useState<boolean>(() => load("hc.speak", false));
   const [theme, setTheme] = useState<Theme>(() => load("hc.theme", "auto"));
   const [listening, setListening] = useState(false);
-  const [showSkills, setShowSkills] = useState(false);
+  const [panel, setPanel] = useState<"none" | "skills" | "health">("none");
+  const showSkills = panel === "skills";
   const stopDictation = useRef<(() => void) | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -203,8 +204,15 @@ export function App() {
           <span className={`pill ${connected ? "ok" : "off"}`} title={connected ? "Live updates on" : "Live updates off"}>
             {connected ? "live" : "offline"}
           </span>
-          <button className="ghost" onClick={() => setShowSkills((v) => !v)} aria-expanded={showSkills}>
+          <button className="ghost" onClick={() => setPanel((p) => (p === "skills" ? "none" : "skills"))} aria-expanded={showSkills}>
             Skills{status ? ` (${skills.filter((s) => s.enabled).length})` : ""}
+          </button>
+          <button
+            className="ghost"
+            onClick={() => setPanel((p) => (p === "health" ? "none" : "health"))}
+            aria-expanded={panel === "health"}
+          >
+            Health
           </button>
           <button
             className="ghost"
@@ -217,7 +225,7 @@ export function App() {
         </div>
       </header>
 
-      <div className={`body ${showSkills ? "with-skills" : ""}`}>
+      <div className={`body ${panel !== "none" ? "with-skills" : ""}`}>
         <main className="chat" aria-live="polite">
           {backendDown && (
             <div className="banner">
@@ -253,6 +261,7 @@ export function App() {
         </main>
 
         {showSkills && <SkillsPanel skills={skills} onPick={(p) => { setInput(p); inputRef.current?.focus(); }} />}
+        {panel === "health" && <HealthPanel />}
       </div>
 
       <footer className="composer">
@@ -365,6 +374,79 @@ function Line({ e, name }: { e: AssistantEvent; name: string }) {
     default:
       return null;
   }
+}
+
+const ms = (v: number) => (v < 0 ? "–" : v < 1000 ? `${v} ms` : `${(v / 1000).toFixed(1)} s`);
+
+/** Is everything up, and how long does each stage take? Refreshes every 5 s while open. */
+function HealthPanel() {
+  const [h, setH] = useState<Health | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      api
+        .health()
+        .then((x) => live && (setH(x), setErr(null)))
+        .catch((e) => live && setErr(e instanceof Error ? e.message : String(e)));
+    void load();
+    const t = window.setInterval(load, 5000);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+    };
+  }, []);
+  if (err) return <aside className="skills health">Can't read health: {err}</aside>;
+  if (!h) return <aside className="skills health">Loading…</aside>;
+  const recent = [...h.recent].reverse();
+  return (
+    <aside className="skills health" aria-label="Health">
+      <ul className="checks">
+        <li className={h.ollama.reachable ? "ok" : "bad"}>
+          Ollama {h.ollama.reachable ? "is up" : "is not reachable"}
+          <span className="desc">
+            {h.ollama.reachable
+              ? h.ollama.loaded.length
+                ? `loaded: ${h.ollama.loaded.join(", ")}`
+                : "no model loaded right now"
+              : (h.ollama.error ?? h.ollama.url)}
+          </span>
+        </li>
+        <li className={h.listening ? "ok" : "off"}>
+          {h.listening ? "Listening" : "Not listening (web or text only)"}
+          {h.listening && (
+            <span className="desc">
+              voice detector {h.voiceDetector ? `on, ${h.skippedNoise} noises ignored` : "off"}
+            </span>
+          )}
+        </li>
+        <li className="ok">
+          Up for {Math.floor(h.uptimeS / 3600)} h {Math.floor((h.uptimeS % 3600) / 60)} min
+        </li>
+      </ul>
+      <p className="hint">Recent replies, newest first: whisper, answer, first sound, done.</p>
+      {recent.length === 0 ? (
+        <p className="none">Nothing spoken yet.</p>
+      ) : (
+        <table className="timings">
+          <tbody>
+            {recent.map((t) => (
+              <tr key={t.at} title={t.request}>
+                <td className="req">
+                  {t.request}
+                  <span className="tag">{t.route}</span>
+                </td>
+                <td>{ms(t.heardMs)}</td>
+                <td>{ms(t.answerMs)}</td>
+                <td>{ms(t.speakingMs)}</td>
+                <td>{ms(t.totalMs)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </aside>
+  );
 }
 
 function SkillsPanel({ skills, onPick }: { skills: Skill[]; onPick: (phrase: string) => void }) {

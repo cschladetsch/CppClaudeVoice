@@ -261,7 +261,9 @@ std::expected<void, std::string> Speech::Say(std::string_view text) {
     return SayStreamed([text](SpeechFeed& feed) { feed.AddWhole(text); });
 }
 
-std::expected<void, std::string> Speech::SayStreamed(const std::function<void(SpeechFeed&)>& produce) {
+std::expected<void, std::string> Speech::SayStreamed(const std::function<void(SpeechFeed&)>& produce,
+                                                     const std::function<void()>& onFirstSound) {
+    bool sounded = false;
     interrupted_ = false;
     struct Line {
         std::string lang;  // "" = usual voice
@@ -359,6 +361,8 @@ std::expected<void, std::string> Speech::SayStreamed(const std::function<void(Sp
             if (!firstError) firstError = next.error;
             continue;
         }
+        if (!sounded && onFirstSound) onFirstSound();
+        sounded = true;
         if (fs::exists(next.wav, ec)) {
             if (auto ok = speaker::PlayFile(next.wav, &interrupted_); !ok && !firstError) firstError = ok.error();
             fs::remove(next.wav, ec);

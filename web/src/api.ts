@@ -30,6 +30,26 @@ export interface AssistantEvent {
   time: number;
 }
 
+export interface Timing {
+  at: number;
+  request: string;
+  route: string;
+  heardMs: number; // -1: didn't happen (typed, not spoken)
+  answerMs: number;
+  speakingMs: number;
+  totalMs: number;
+}
+
+export interface Health {
+  uptimeS: number;
+  mode: string;
+  listening: boolean;
+  voiceDetector: boolean;
+  skippedNoise: number;
+  ollama: { url: string; reachable: boolean; loaded: string[]; error?: string };
+  recent: Timing[];
+}
+
 export interface AskResult {
   kind: "skill" | "llm" | "stop" | "reset" | "error";
   text: string;
@@ -52,6 +72,7 @@ export const api = {
   status: () => call<Status>("/api/status"),
   skills: () => call<Skill[]>("/api/skills"),
   history: () => call<AssistantEvent[]>("/api/history"),
+  health: () => call<Health>("/api/health"),
   ask: (text: string, speak: boolean) => post<AskResult>("/api/ask", { text, speak }),
   say: (text: string) => post<{ ok: boolean }>("/api/say", { text }),
   stop: () => post<{ ok: boolean }>("/api/stop"),

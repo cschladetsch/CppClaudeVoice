@@ -34,6 +34,11 @@ recognise goes to `hey-computer`: `./web.ps1 --llm anthropic --model MODEL_ID`, 
 - **New conversation** clears the LLM's history, as saying it would.
 - **Skills** lists every skill in the order they are asked. Search it, and
   click one to put its first phrase in the box.
+- **Health** shows whether Ollama is up and which models it has loaded,
+  whether the voice detector is on and how many noises it has ignored, and
+  how long each recent reply took: whisper, the answer (a skill's reply or
+  the LLM's first words), the first sound, and the end. The console logs the
+  same line after every reply.
 - Light and dark themes (follows the system until you pick one), and it
   works at phone width.
 
@@ -121,6 +126,7 @@ All JSON. POST bodies must be sent as `application/json`.
 |---|---|
 | `GET /api/status` | `name`, `wakeWords`, `llm`, `model`, `refine`, `refineModel`, `voice`, `mode` (`voice`, `text` or `web`), `skills` (a count) |
 | `GET /api/skills` | `[{name, description, priority, enabled, origin}]`, in the order they are asked |
+| `GET /api/health` | `uptimeS`, `listening`, `voiceDetector`, `skippedNoise`, `ollama {url, reachable, loaded}`, `recent` (the last 20 replies' timings: `heardMs`, `answerMs`, `speakingMs`, `totalMs`, -1 for a stage that didn't happen) |
 | `GET /api/history` | The recent events, oldest first |
 | `GET /api/events` | The same, live, as Server-Sent Events. `?after=ID` or `Last-Event-ID` resumes after an event |
 | `POST /api/ask` `{"text", "speak"}` | `{kind, text, who, understoodAs, ms}`; `kind` is `skill`, `llm`, `stop`, `reset` or `error` |
