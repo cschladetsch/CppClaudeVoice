@@ -28,6 +28,7 @@ foreach(config IN ITEMS DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
 endforeach()
 
 option(HC_BUILD_TESTS "Build unit tests" ON)
+set(HC_SANITIZE "" CACHE STRING "Clang/GCC sanitizers for our own code, e.g. address,undefined")
 
 include(cmake/Dependencies.cmake)
 

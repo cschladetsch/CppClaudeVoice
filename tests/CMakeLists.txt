@@ -33,6 +33,9 @@ add_executable(hc_tests
     WeatherTests.cpp
     WebServerTests.cpp
 )
+if(HC_SANITIZE)
+    target_compile_options(hc_tests PRIVATE -fsanitize=${HC_SANITIZE} -fno-omit-frame-pointer -fno-sanitize-recover=all)
+endif()
 target_link_libraries(hc_tests PRIVATE hc_core hc_skills hc_httplib GTest::gtest_main)
 # The plugin test loads the sample plugin that the build puts in bin/plugins.
 add_dependencies(hc_tests dice)

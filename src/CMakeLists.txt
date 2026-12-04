@@ -12,6 +12,12 @@ function(hc_warnings target)
         # clang++'s GNU-style driver doesn't add /utf-8 for us; keep literals UTF-8.
         target_compile_options(${target} PRIVATE -finput-charset=UTF-8)
     endif()
+    if(HC_SANITIZE)
+        # e.g. -DHC_SANITIZE=address,undefined (CI's sanitizer job). Only our
+        # own code is instrumented; the link flag reaches every executable
+        # through hc_core.
+        target_compile_options(${target} PRIVATE -fsanitize=${HC_SANITIZE} -fno-omit-frame-pointer -fno-sanitize-recover=all)
+    endif()
 endfunction()
 
 add_library(hc_core STATIC
@@ -67,6 +73,9 @@ target_link_libraries(hc_core PUBLIC
 target_link_libraries(hc_core PRIVATE hc_httplib)
 target_compile_features(hc_core PUBLIC cxx_std_23)
 hc_warnings(hc_core)
+if(HC_SANITIZE)
+    target_link_options(hc_core PUBLIC -fsanitize=${HC_SANITIZE})
+endif()
 if(WIN32)
     # The CRT's "use _s variants" deprecations are noise for portable code.
     target_compile_definitions(hc_core PUBLIC _CRT_SECURE_NO_WARNINGS)
