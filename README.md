@@ -152,7 +152,7 @@ Or use the PowerShell scripts (Windows PowerShell 5.1 or pwsh 7, any OS):
 
 | Script | Does |
 |---|---|
-| `./b.ps1 [-Preset clang] [-Clean] [-NoTests]` | Configure and build app + tests into `.\bin` |
+| `./b.ps1 [-Preset clang] [-Clean] [-NoTests] [-NoWeb]` | Configure and build app + tests into `.\bin`, and rebuild the web page if `web/` changed (needs Node.js) |
 | `./bt.ps1 [-Preset clang] [-SkipBuild] [-Filter 'Weather*']` | `b.ps1`, then every GoogleTest suite. It takes no app options |
 | `./r.ps1 [-Preset clang] [-SkipBuild] [app args...]` | `b.ps1`, then run `hey-computer` with any app options, e.g. `./r.ps1 -v --text`, `./r.ps1 --serve` |
 

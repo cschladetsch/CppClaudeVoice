@@ -122,6 +122,18 @@ std::string RemoteToken(const Config& config) {
 
 }  // namespace
 
+/// True if anything in web/src is newer than the built page.
+static bool PageOutOfDate(const std::filesystem::path& web, const std::filesystem::path& dist) {
+    std::error_code ec;
+    const auto built = std::filesystem::last_write_time(dist / "index.html", ec);
+    if (ec) return false;
+    for (auto it = std::filesystem::recursive_directory_iterator(web / "src", ec);
+         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+        if (it->is_regular_file(ec) && it->last_write_time(ec) > built) return true;
+    }
+    return false;
+}
+
 struct WebServer::Impl {
     Assistant& assistant;
     const Config& config;
@@ -551,6 +563,11 @@ struct WebServer::Impl {
         std::error_code ec;
         if (std::filesystem::is_directory(root, ec) && server.set_mount_point("/", root.string())) {
             spdlog::debug("web: serving the page from {}", root.string());
+            if (!config.webRoot && PageOutOfDate(AppRoot() / "web", root)) {
+                spdlog::warn("web: the page in {} is older than web/src, so it may lack newer panels. "
+                             "Rebuild it with ./b.ps1 (or ./web.ps1)",
+                             root.string());
+            }
         } else {
             server.Get("/", [root](const httplib::Request&, httplib::Response& res) {
                 res.set_content(std::format("<!doctype html><meta charset=utf-8><title>Hey Computer</title>"

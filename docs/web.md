@@ -10,7 +10,9 @@ question, see the reply, and watch what you say to the PC appear live.
 ./web.ps1 --remote   # and use it from your phone (see "From your phone")
 ```
 
-`web.ps1` needs Node.js 18 or later for the page (`winget install
+`b.ps1` (so also `r.ps1` and `bt.ps1`) rebuilds the page too whenever
+`web/` has changed, and `hey-computer` warns at start-up if the page it
+serves is older than `web/src`. `web.ps1` needs Node.js 18 or later for the page (`winget install
 OpenJS.NodeJS.LTS`). It runs `npm ci` and `npm run build` only when `web/`
 changed, builds the assistant with `b.ps1`, starts `hey-computer`, waits for it
 to answer and opens your browser. Ctrl+C stops it. Anything it doesn't
