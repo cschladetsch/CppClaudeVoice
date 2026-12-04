@@ -149,7 +149,7 @@ TEST(SkillRouting, NoCallsMeansAQuestionForTheLlm) {
     auto r = rig.assistant.Respond("why is the sky blue");
     EXPECT_EQ(r.kind, hc::Assistant::Response::Kind::Llm);
     EXPECT_EQ(rig.llm.asked, std::vector<std::string>{"why is the sky blue"});
-    EXPECT_EQ(rig.refined, 0);
+    EXPECT_EQ(rig.refined, 1);  // the input model still sees it before the chat model
 }
 
 TEST(SkillRouting, UnavailableFallsBackToTheRefiner) {

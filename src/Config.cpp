@@ -99,8 +99,9 @@ Speech recognition (whisper.cpp)
   --no-silero             Give every burst of sound to whisper. Normally Silero voice detection
                           (a 1 MB model) skips noise, music without singing and clicks first
   --silero-threshold P    Silero speech probability that counts as voice (default 0.5)
-  --no-refine             Act on exactly what whisper heard. Normally a local model tidies it
-                          first (mishearings, "um"s, loose commands) when no skill understands it
+  --no-refine             Act on exactly what whisper heard. Normally a second local model (the
+                          input model) tidies it first (mishearings, "um"s, loose commands) when
+                          no skill understands it, before the chat model sees it
   --no-skill-router       Don't let that model call skills as tools (it does when it can: qwen3,
                           qwen2.5 and llama3.x can; deepseek-r1 can't, so it rewrites instead)
   --refine-model NAME     Ollama model for that (default: the --ollama-model; a small one such

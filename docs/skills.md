@@ -52,7 +52,7 @@ result when it is ready, through `ISkill::Poll`.
 | 28 | `focus` | "focus for 25 minutes", "start a pomodoro", "how long is left", "stop focusing" | `focus.minutes`, `.break`, `.mute`, `.pause-notifications` |
 | 29 | `alarm` | "set an alarm for 7 am", "wake me up at 6:30", "remind me at 5 pm to call Mum", "what alarms do I have", "cancel my alarms" | |
 | 30 | `timer` | "set a timer for 10 minutes", "remind me in 20 minutes to check the oven", "how much time is left", "cancel the timer" | |
-| 33 | `model` | "switch the model to dolphin", "switch the image model to juggernaut", "use the adult persona", "what model are you using", "list the models" | [models.md](models.md) |
+| 33 | `model` | "switch the model to dolphin", "switch the input model to qwen", "switch the image model to juggernaut", "use the adult persona", "what model are you using", "list the models" | [models.md](models.md) |
 | 34 | `memory` | "remember that my car is on level 3", "what do you remember", "forget about my car", "forget everything"; then just ask "where did I park?" | `--state-dir` |
 | 35 | `notes` | "note that the plumber comes Tuesday", "take a note: buy milk", "read my notes" | `--notes-file` |
 | 40 | `clock` | "what time is it", "what's the date", "what day is it" | |

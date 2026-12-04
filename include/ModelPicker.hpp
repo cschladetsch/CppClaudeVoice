@@ -16,6 +16,7 @@
 namespace hc {
 
 class ChatBackend;
+class Refiner;
 struct Config;
 
 /// The chat model, the picture model and the persona, switchable while the
@@ -38,6 +39,8 @@ public:
         std::string persona = "default";
         bool personaLocked = false;  // --system / --system-file: the persona list doesn't apply
         std::filesystem::path settingsFile;  // "" = don't save
+        Refiner* input = nullptr;  // the input model every request passes through first (null: none)
+        ListFn listInput;          // the models it can be (Ollama's, even when Anthropic answers)
     };
 
     ModelPicker(ChatBackend& chat, Options options);
@@ -52,12 +55,19 @@ public:
     std::expected<std::string, std::string> UseImage(std::string_view name);
     /// "default" or "adult".
     std::expected<std::string, std::string> UsePersona(std::string_view name);
+    /// The input model: one of the chat models, or "off" (and "on" again).
+    /// Returns the model name, or "off".
+    std::expected<std::string, std::string> UseInput(std::string_view name);
+    /// The input model's name, or "off".
+    [[nodiscard]] std::string Input() const;
 
     std::expected<std::vector<std::string>, std::string> ChatModels() const;
     std::expected<std::vector<std::string>, std::string> ImageModels() const;
+    std::expected<std::vector<std::string>, std::string> InputModels() const;
 
     /// Everything the page's lists need:
-    /// {chat: {backend, current, options[], error?}, image: {...}, persona: {current, options[], locked}}
+    /// {chat: {backend, current, options[], error?}, image: {...}, persona: {current, options[], locked},
+    ///  input: {current, enabled, options[]} (no input key without an input model)}
     [[nodiscard]] nlohmann::json ToJson() const;
 
 private:
@@ -74,7 +84,7 @@ private:
 /// model as configured), the picture models in <model home>/sd-models plus
 /// an AUTOMATIC1111 server's checkpoints when one answers.
 std::shared_ptr<ModelPicker> MakeModelPicker(ChatBackend& chat, const Config& config,
-                                             std::filesystem::path settingsFile);
+                                             std::filesystem::path settingsFile, Refiner* input = nullptr);
 
 /// The name in `names` that `spoken` means: an exact match, then one that
 /// starts with it ("dolphin" -> "dolphin3:8b"), then the one sharing the most

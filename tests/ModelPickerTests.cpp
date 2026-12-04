@@ -3,6 +3,7 @@
 #include "ImageGen.hpp"
 #include "ModelPicker.hpp"
 #include "Ollama.hpp"
+#include "Refiner.hpp"
 #include "skills/ModelSkill.hpp"
 
 #include "TestUtil.hpp"
@@ -226,4 +227,75 @@ TEST(ModelSkill, LeavesOtherRequestsAlone) {
     EXPECT_FALSE(r.skill.Handle("what is a language model"));
     EXPECT_FALSE(r.skill.Handle("draw a model railway"));
     EXPECT_FALSE(r.skill.Handle("what time is it"));
+}
+
+namespace {
+struct InputRig {
+    FakeLlm llm;
+    std::vector<std::string> askedModels;
+    hc::Refiner input{[this](const std::string& model, std::string_view, std::string_view text)
+                          -> std::expected<std::string, std::string> {
+                          askedModels.push_back(model);
+                          return std::string{"tidied: "} + std::string{text};
+                      },
+                      "deepseek-r1:8b"};
+    hc::test::TempDir dir;
+    std::shared_ptr<hc::ModelPicker> picker = std::make_shared<hc::ModelPicker>(
+        llm, hc::ModelPicker::Options{.listChat = List(kChat),
+                                      .settingsFile = dir.path() / "hey-computer.json",
+                                      .input = &input,
+                                      .listInput = List(kChat)});
+    hc::ModelSkill skill{picker};
+};
+}  // namespace
+
+TEST(InputModel, SwitchesWhichModelTidies) {
+    InputRig r;
+    EXPECT_EQ(r.picker->UseInput("qwen three abliterated").value_or(""), "huihui_ai/qwen3-abliterated:8b");
+    (void)r.input.Refine("um tell me a joke");
+    EXPECT_EQ(r.askedModels, Names{"huihui_ai/qwen3-abliterated:8b"});
+    const auto saved = ReadJson(r.dir.path() / "hey-computer.json");
+    EXPECT_EQ(saved["refine-model"], "huihui_ai/qwen3-abliterated:8b");
+    EXPECT_EQ(saved["refine"], true);
+    EXPECT_EQ(r.picker->ToJson()["input"]["current"], "huihui_ai/qwen3-abliterated:8b");
+    EXPECT_FALSE(r.picker->UseInput("mistral"));
+}
+
+TEST(InputModel, TurnsOffAndOn) {
+    InputRig r;
+    EXPECT_EQ(r.picker->UseInput("off").value_or(""), "off");
+    EXPECT_EQ(r.picker->Input(), "off");
+    EXPECT_FALSE(r.input.Refine("um tell me a joke"));
+    EXPECT_TRUE(r.askedModels.empty());
+    EXPECT_EQ(ReadJson(r.dir.path() / "hey-computer.json")["refine"], false);
+    EXPECT_EQ(r.picker->UseInput("on").value_or(""), "deepseek-r1:8b");
+    EXPECT_TRUE(r.input.Refine("um tell me a joke").has_value() || !r.askedModels.empty());
+    EXPECT_EQ(r.askedModels.size(), 1u);
+}
+
+TEST(InputModel, ByVoice) {
+    InputRig r;
+    EXPECT_EQ(r.skill.Handle("switch the input model to dolphin"), "Dolphin3 8b tidies your words first now.");
+    EXPECT_EQ(r.input.Model(), "dolphin3:8b");
+    EXPECT_EQ(r.skill.Handle("turn the input model off"), "Okay, your words go straight to the chat model now.");
+    EXPECT_FALSE(r.input.Enabled());
+    EXPECT_EQ(r.skill.Handle("turn on the input model"), "Okay, dolphin3 8b tidies your words first again.");
+    EXPECT_EQ(r.skill.Handle("use llama three point one for input"), "Llama3.1 8b tidies your words first now.");
+    EXPECT_EQ(r.llm.Model(), "");  // the chat model is untouched
+}
+
+TEST(InputModel, ModelChangeClearsGivingUp) {
+    int calls = 0;
+    hc::Refiner input{[&](const std::string&, std::string_view, std::string_view) -> std::expected<std::string, std::string> {
+                          ++calls;
+                          return std::unexpected("down");
+                      },
+                      "a"};
+    for (int i = 0; i < 5; ++i) (void)input.Refine("hello there");
+    EXPECT_TRUE(input.Disabled());
+    const int before = calls;
+    input.SetModel("b");
+    EXPECT_FALSE(input.Disabled());
+    (void)input.Refine("hello there");
+    EXPECT_EQ(calls, before + 1);
 }

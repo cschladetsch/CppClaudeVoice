@@ -439,16 +439,16 @@ Assistant::Response Assistant::Respond(const std::string& question, const TextSi
         }
     }
 
-    // No skill understood it as heard: tidy it up and try again. Not "why?"
-    // or "and what about Paris?" mid-conversation, though: out of context the
-    // tidy-up model can only guess, and the LLM has the context.
+    // No skill understood it as heard: the skill router picks skills, and
+    // whatever is left passes through the input model (a second LLM) before
+    // the chat model sees it. Not "why?" or "and what about Paris?"
+    // mid-conversation, though: out of context the input model can only
+    // guess, and the chat model has the context.
     std::string request = question;
     std::string understood;
     const bool outOfContext = conversing && LooksLikeFollowUp(question);
-    bool routed = false;
     if (route_ && config_.skills && !outOfContext) {
         if (auto calls = route_(question)) {
-            routed = true;  // the model has had its say; no rewrite on top
             std::string requests, replies;
             for (const auto& call : *calls) {
                 auto said = skills_.HandleWith(call.skill, call.request);
@@ -465,7 +465,7 @@ Assistant::Response Assistant::Respond(const std::string& question, const TextSi
             if (!replies.empty()) return skillReply(requests, std::move(replies), requests);
         }
     }
-    if (refine_ && !routed && !outOfContext) {
+    if (refine_ && !outOfContext) {
         if (auto tidy = refine_(question)) {
             request = std::move(*tidy);
             understood = request;

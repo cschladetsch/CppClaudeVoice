@@ -24,6 +24,8 @@ export interface Models {
   chat: ModelList & { backend: "ollama" | "anthropic" };
   image: ModelList & { shown: string };
   persona: ModelList & { locked: boolean };
+  /** The second LLM every request passes through first (absent: none). */
+  input?: ModelList & { enabled: boolean };
 }
 
 export interface Skill {
@@ -94,7 +96,7 @@ export const api = {
   mute: (muted: boolean) => post<{ muted: boolean }>("/api/mute", { muted }),
   models: () => call<Models>("/api/models"),
   /** Switch now; saved to hey-computer.json. */
-  useModels: (change: { chat?: string; image?: string; persona?: string }) => post<Models>("/api/models", change),
+  useModels: (change: { chat?: string; image?: string; persona?: string; input?: string }) => post<Models>("/api/models", change),
   /** The phone links (--remote). Only answers on the PC itself. */
   remote: () => call<{ enabled: boolean; links: string[] }>("/api/remote"),
 };

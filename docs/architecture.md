@@ -262,7 +262,10 @@ questions ("how do I shut down Linux?" never becomes a shutdown). If the
 model answers instead of rewriting, or Ollama is unreachable, the original
 words are used; after three failures in a row the refiner turns itself off for the
 session. `"refine-model": "qwen2.5:3b"` uses a faster small model, and
-`"refine": false` turns it off.
+`"refine": false` turns it off. Since December 2026 a question the router sends
+on to the chat model passes through it too, so the chat model always gets the
+tidied words; the page's Input list switches its model or turns it off while the
+app runs ([models.md](models.md)).
 
 ### Routing with tool calls
 

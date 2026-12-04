@@ -199,14 +199,15 @@ int main(int argc, char** argv) {
     auto memory = std::make_shared<hc::Memory>(hc::StateFileFor(config, "memory.json"));
     (*llm)->SetMemory(memory);
     // The page's model lists and "switch the model to ...": saved to hey-computer.json.
-    auto picker = hc::MakeModelPicker(**llm, config, settingsFile);
+    // The input model: every request the skills don't take as heard is tidied by it first.
+    std::unique_ptr<hc::Refiner> refiner = hc::MakeRefiner(config);
+    auto picker = hc::MakeModelPicker(**llm, config, settingsFile, refiner.get());
     hc::SkillSet skills = hc::BuildSkills(config, hc::DefaultFetch(), hc::ClockSource::System(), memory, picker);
     hc::Speech& voice = **speech;
     for (const auto& ack : config.acknowledgements) {
         if (auto ok = voice.Prepare(ack); !ok) spdlog::warn("preparing '{}': {}", ack, ok.error());
     }
-    auto refiner = hc::MakeRefiner(config);
-    if (config.llm == hc::LlmBackend::DeepSeek || refiner) hc::WarmUpModels(config);
+    if (config.llm == hc::LlmBackend::DeepSeek || config.refine) hc::WarmUpModels(config);
     auto refine = [&refiner](std::string_view heard) -> std::optional<std::string> {
         return refiner ? refiner->Refine(heard) : std::nullopt;
     };

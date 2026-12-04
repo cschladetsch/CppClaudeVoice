@@ -134,12 +134,18 @@ std::optional<std::string> Refiner::Accept(std::string_view heard, std::string_v
 }
 
 std::optional<std::string> Refiner::Refine(std::string_view heard) {
-    if (disabled_ || Trim(heard).empty()) return std::nullopt;
-    auto answer = ask_(SystemPrompt(), heard);
+    std::string model;
+    {
+        std::scoped_lock lock{mutex_};
+        if (!enabled_ || disabled_ || Trim(heard).empty()) return std::nullopt;
+        model = model_;
+    }
+    auto answer = ask_(model, SystemPrompt(), heard);
+    std::scoped_lock lock{mutex_};
     if (!answer) {
         if (++failures_ >= kFailuresBeforeGivingUp) {
             disabled_ = true;
-            spdlog::warn("tidying up what you say is off for this session: {}", answer.error());
+            spdlog::warn("tidying up what you say is off until the input model changes: {}", answer.error());
         } else {
             spdlog::debug("refine: {}", answer.error());
         }
@@ -147,8 +153,39 @@ std::optional<std::string> Refiner::Refine(std::string_view heard) {
     }
     failures_ = 0;
     auto line = Accept(heard, *answer);
-    spdlog::debug("refine: '{}' -> '{}'", heard, line.value_or(std::string{heard}));
+    spdlog::debug("refine ({}): '{}' -> '{}'", model, heard, line.value_or(std::string{heard}));
     return line;
+}
+
+bool Refiner::Disabled() const {
+    std::scoped_lock lock{mutex_};
+    return disabled_;
+}
+
+std::string Refiner::Model() const {
+    std::scoped_lock lock{mutex_};
+    return model_;
+}
+
+void Refiner::SetModel(std::string model) {
+    std::scoped_lock lock{mutex_};
+    model_ = std::move(model);
+    failures_ = 0;
+    disabled_ = false;
+}
+
+bool Refiner::Enabled() const {
+    std::scoped_lock lock{mutex_};
+    return enabled_;
+}
+
+void Refiner::SetEnabled(bool on) {
+    std::scoped_lock lock{mutex_};
+    enabled_ = on;
+    if (on) {
+        failures_ = 0;
+        disabled_ = false;
+    }
 }
 
 void WarmUpModels(const Config& config) {
@@ -171,18 +208,20 @@ void WarmUpModels(const Config& config) {
 }
 
 std::unique_ptr<Refiner> MakeRefiner(const Config& config) {
-    if (!config.refine) return nullptr;
     OllamaOptions options;
     options.baseUrl = config.ollamaUrl;
-    options.model = config.refineModel.empty() ? config.ollamaModel : config.refineModel;
     options.numCtx = 2048;
     options.timeout = std::chrono::seconds{30};  // the first call may load the model
-    spdlog::info("tidying up what you say with {}", options.model);
-    return std::make_unique<Refiner>([options](std::string_view system, std::string_view text) mutable {
-        OllamaOptions o = options;
-        o.systemPrompt = std::string{system};
-        return OllamaAskOnce(o, text);
-    });
+    const std::string model = config.refineModel.empty() ? config.ollamaModel : config.refineModel;
+    if (config.refine) spdlog::info("input model: {} tidies what you say first", model);
+    return std::make_unique<Refiner>(
+        [options](const std::string& m, std::string_view system, std::string_view text) {
+            OllamaOptions o = options;
+            o.model = m;
+            o.systemPrompt = std::string{system};
+            return OllamaAskOnce(o, text);
+        },
+        model, config.refine);
 }
 
 }  // namespace hc

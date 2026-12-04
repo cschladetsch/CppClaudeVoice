@@ -28,7 +28,8 @@ namespace hc {
 ///   POST /api/reset    start a new conversation
 ///   POST /api/mute     {"muted": true}: stop (or start) listening to the microphone
 ///   GET  /api/models   the chat and picture models to pick from, and the persona
-///   POST /api/models   {"chat": "dolphin3:8b"} / {"image": "..."} / {"persona": "adult"}:
+///   POST /api/models   {"chat": "dolphin3:8b"} / {"image": "..."} / {"persona": "adult"} /
+///                      {"input": "qwen3:4b"} (or "off"):
 ///                      switch now, and save it to hey-computer.json
 ///
 /// POSTs must be application/json, any request carrying an Origin must come

@@ -25,7 +25,7 @@ export function ModelPicker({ onChanged, onError }: { onChanged: () => void; onE
     refresh();
   }, [refresh]);
 
-  const use = async (change: { chat?: string; image?: string; persona?: string }) => {
+  const use = async (change: { chat?: string; image?: string; persona?: string; input?: string }) => {
     setBusy(true);
     try {
       setModels(await api.useModels(change));
@@ -58,6 +58,29 @@ export function ModelPicker({ onChanged, onError }: { onChanged: () => void; onE
           ))}
         </select>
       </label>
+      {models.input && (
+        <label
+          title={
+            models.input.error ??
+            "The second model: it tidies what you said (mishearings, um, loose commands) before the chat model sees it"
+          }
+        >
+          <span>Input</span>
+          <select
+            value={models.input.enabled ? models.input.current : "off"}
+            disabled={busy}
+            onFocus={refresh}
+            onChange={(e) => void use({ input: e.target.value })}
+          >
+            <option value="off">off</option>
+            {models.input.options.map((m) => (
+              <option key={m} value={m}>
+                {label(m)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label title={models.image.error ?? "The model that draws pictures"}>
         <span>Pictures</span>
         <select value={image} disabled={busy} onFocus={refresh} onChange={(e) => void use({ image: e.target.value })}>

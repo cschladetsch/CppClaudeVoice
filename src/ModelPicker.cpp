@@ -5,6 +5,7 @@
 #include "Http.hpp"
 #include "Models.hpp"
 #include "Ollama.hpp"
+#include "Refiner.hpp"
 #include "Training.hpp"
 
 #include <spdlog/spdlog.h>
@@ -236,6 +237,56 @@ std::expected<std::string, std::string> ModelPicker::UsePersona(std::string_view
     return p;
 }
 
+std::expected<std::vector<std::string>, std::string> ModelPicker::InputModels() const {
+    std::vector<std::string> names;
+    if (options_.listInput) {
+        auto listed = options_.listInput();
+        if (!listed) return std::unexpected(listed.error());
+        names = std::move(*listed);
+    }
+    if (options_.input != nullptr) {
+        if (auto now = options_.input->Model(); !now.empty() && std::ranges::find(names, now) == names.end()) {
+            names.push_back(now);
+        }
+    }
+    std::ranges::sort(names);
+    return names;
+}
+
+std::string ModelPicker::Input() const {
+    if (options_.input == nullptr || !options_.input->Enabled()) return "off";
+    return options_.input->Model();
+}
+
+std::expected<std::string, std::string> ModelPicker::UseInput(std::string_view name) {
+    if (options_.input == nullptr) return std::unexpected("there's no input model in this mode");
+    const std::string want = Squash(name);
+    if (want == "off" || want == "none" || want == "nothing" || want == "no") {
+        options_.input->SetEnabled(false);
+        spdlog::info("input model: off (requests go to the chat model as heard)");
+        Save(json{{"refine", false}});
+        return std::string{"off"};
+    }
+    if (want == "on") {
+        options_.input->SetEnabled(true);
+        Save(json{{"refine", true}});
+        return options_.input->Model();
+    }
+    std::string chosen{name};
+    if (options_.listInput) {
+        auto names = InputModels();
+        if (!names) return std::unexpected(names.error());
+        auto match = MatchModelName(name, *names);
+        if (!match) return std::unexpected(std::format("there's no model called {} (pull it first: ollama pull NAME)", name));
+        chosen = *match;
+    }
+    options_.input->SetModel(chosen);
+    options_.input->SetEnabled(true);
+    spdlog::info("input model: now {}", chosen);
+    Save(json{{"refine-model", chosen}, {"refine", true}});
+    return chosen;
+}
+
 void ModelPicker::Save(const json& changes) const {
     if (options_.settingsFile.empty()) return;
     if (auto ok = ApplySettings(options_.settingsFile, changes); !ok) spdlog::warn("saving the model choice: {}", ok.error());
@@ -264,10 +315,22 @@ json ModelPicker::ToJson() const {
     }
     imageJson["shown"] = shown;
     json persona{{"current", Persona()}, {"options", json::array({"default", "adult"})}, {"locked", options_.personaLocked}};
-    return json{{"chat", chat}, {"image", imageJson}, {"persona", persona}};
+    json all{{"chat", chat}, {"image", imageJson}, {"persona", persona}};
+    if (options_.input != nullptr) {
+        json input{{"current", options_.input->Model()}, {"enabled", options_.input->Enabled()}, {"options", json::array()}};
+        if (auto names = InputModels()) {
+            input["options"] = *names;
+        } else {
+            input["options"] = json::array({options_.input->Model()});
+            input["error"] = names.error();
+        }
+        all["input"] = std::move(input);
+    }
+    return all;
 }
 
-std::shared_ptr<ModelPicker> MakeModelPicker(ChatBackend& chat, const Config& config, fs::path settingsFile) {
+std::shared_ptr<ModelPicker> MakeModelPicker(ChatBackend& chat, const Config& config, fs::path settingsFile,
+                                             Refiner* input) {
     const bool anthropic = config.llm == LlmBackend::Anthropic;
     ModelPicker::Options o;
     o.chatBackend = anthropic ? "anthropic" : "ollama";
@@ -300,6 +363,13 @@ std::shared_ptr<ModelPicker> MakeModelPicker(ChatBackend& chat, const Config& co
     o.persona = config.persona;
     o.personaLocked = config.customPrompt.has_value();
     o.settingsFile = std::move(settingsFile);
+    o.input = input;
+    o.listInput = [url = config.ollamaUrl] {
+        OllamaOptions ollama;
+        ollama.baseUrl = url;
+        ollama.timeout = std::chrono::seconds{5};
+        return OllamaClient{ollama}.ListModels();
+    };
     return std::make_shared<ModelPicker>(chat, std::move(o));
 }
 

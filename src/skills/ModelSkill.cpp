@@ -9,7 +9,8 @@ namespace {
 
 HC_REGISTER_SKILL({.name = "model",
                    .description = "switch models while it runs: \"switch the model to dolphin\", \"switch the image "
-                                  "model to juggernaut\", \"use the adult persona\", \"what model are you using\", "
+                                  "model to juggernaut\", \"use the adult persona\", \"switch the input model to qwen\", "
+                                  "\"turn the input model off\", \"what model are you using\", "
                                   "\"list the models\"",
                    .summary = "switch the model I use",
                    .group = "Everyday",
@@ -36,7 +37,8 @@ std::optional<std::string> Match(const std::string& text, const std::regex& re) 
     return m[1].str();
 }
 
-std::string Failed(std::string why) {
+/// "there's no model called x" -> "There's no model called x."
+std::string Sentence(std::string why) {
     if (!why.empty()) why[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(why[0])));
     return why + ".";
 }
@@ -60,6 +62,9 @@ std::optional<std::string> ModelSkill::Handle(std::string_view request) {
     using std::regex;
     static const regex kImage{R"((?:switch|change|set)\s+(?:the\s+)?(?:image|picture|drawing)\s+model\s+to\s+(.+))"};
     static const regex kImageUse{R"(use\s+(?:the\s+)?(.+?)\s+(?:model\s+)?for\s+(?:pictures|images|drawings?))"};
+    static const regex kInput{R"((?:switch|change|set)\s+(?:the\s+|your\s+)?(?:input|second|clean\s?up|tidy\s?up)\s+model\s+to\s+(?:the\s+)?(.+))"};
+    static const regex kInputUse{R"(use\s+(?:the\s+)?(.+?)\s+(?:model\s+)?(?:for|as\s+the)\s+(?:the\s+)?(?:input|input\s+model|second\s+model|clean\s?up|tidying))"};
+    static const regex kInputOnOff{R"(turn\s+(?:the\s+)?(?:input\s+model|second\s+model|input\s+clean\s?up|clean\s?up|tidying)\s+(on|off)|turn\s+(on|off)\s+(?:the\s+)?(?:input\s+model|second\s+model|input\s+clean\s?up|clean\s?up|tidying))"};
     static const regex kPersona{R"((?:switch|change|set)\s+(?:the\s+|your\s+)?persona\s+to\s+(?:the\s+)?(\w+))"};
     static const regex kPersonaUse{R"(use\s+(?:the\s+)?(\w+)\s+persona)"};
     static const regex kChat{R"((?:switch|change|set)\s+(?:the\s+|your\s+)?(?:chat\s+|text\s+|language\s+|ai\s+)?model\s+to\s+(?:the\s+)?(.+))"};
@@ -68,30 +73,46 @@ std::optional<std::string> ModelSkill::Handle(std::string_view request) {
     static const regex kWhich{R"((?:what|which)\s+(?:ai\s+|chat\s+|language\s+)?model\s+(?:are\s+you\s+using|are\s+you|is\s+this|is\s+running|do\s+you\s+use|are\s+you\s+running))"};
     static const regex kList{R"((?:what|which)\s+models\s+(?:do\s+you\s+have|are\s+(?:installed|there|available)|can\s+i\s+(?:use|pick))|list\s+(?:the\s+|your\s+|all\s+)?models)"};
 
+    if (std::smatch m; std::regex_match(text, m, kInputOnOff)) {
+        const std::string on = m[1].matched ? m[1].str() : m[2].str();
+        auto used = models_->UseInput(on);
+        if (!used) return Sentence(used.error());
+        return on == "off" ? std::string{"Okay, your words go straight to the chat model now."}
+                           : std::format("Okay, {} tidies your words first again.", SpokenModelName(*used));
+    }
+    if (auto name = Match(text, kInput).or_else([&] { return Match(text, kInputUse); })) {
+        auto used = models_->UseInput(*name);
+        if (!used) return Sentence(used.error());
+        if (*used == "off") return std::string{"Okay, your words go straight to the chat model now."};
+        return Sentence(std::format("{} tidies your words first now", SpokenModelName(*used)));
+    }
     if (auto name = Match(text, kImage).or_else([&] { return Match(text, kImageUse); })) {
         auto used = models_->UseImage(*name);
-        if (!used) return Failed(used.error());
+        if (!used) return Sentence(used.error());
         return std::format("Pictures now use {}.", SpokenModelName(*used));
     }
     if (auto name = Match(text, kPersona).or_else([&] { return Match(text, kPersonaUse); })) {
         auto used = models_->UsePersona(*name);
-        if (!used) return Failed(used.error());
+        if (!used) return Sentence(used.error());
         return std::format("Switched to the {} persona.", *used);
     }
     if (auto name = Match(text, kChat).or_else([&] { return Match(text, kChatUse); }).or_else([&] {
             return Match(text, kChatUse2);
         })) {
         auto used = models_->UseChat(*name);
-        if (!used) return Failed(used.error());
+        if (!used) return Sentence(used.error());
         return std::format("Now using {}.", SpokenModelName(*used));
     }
     if (std::regex_match(text, kWhich)) {
-        return std::format("I'm using {}, and {} for pictures.", SpokenModelName(models_->Chat()),
-                           SpokenModelName(models_->Image()));
+        const std::string input = models_->Input();
+        return std::format("I'm using {}, and {} for pictures.{}", SpokenModelName(models_->Chat()),
+                           SpokenModelName(models_->Image()),
+                           input == "off" ? std::string{}
+                                          : std::format(" {} tidies your words first.", SpokenModelName(input)));
     }
     if (std::regex_match(text, kList)) {
         auto names = models_->ChatModels();
-        if (!names) return Failed(names.error());
+        if (!names) return Sentence(names.error());
         std::string list;
         for (std::size_t i = 0; i < names->size(); ++i) {
             if (i > 0) list += i + 1 == names->size() ? " and " : ", ";

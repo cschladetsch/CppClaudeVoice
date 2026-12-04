@@ -233,8 +233,10 @@ struct WebServer::Impl {
                     {"wakeWords", wakeWords},
                     {"llm", anthropic ? "Anthropic" : "Ollama"},
                     {"model", info.models ? info.models->Chat() : anthropic ? config.model : config.ollamaModel},
-                    {"refine", config.refine},
-                    {"refineModel", config.refineModel.empty() ? config.ollamaModel : config.refineModel},
+                    {"refine", info.models ? info.models->Input() != "off" : config.refine},
+                    {"refineModel", info.models && info.models->Input() != "off" ? info.models->Input()
+                                    : config.refineModel.empty()                 ? config.ollamaModel
+                                                                                 : config.refineModel},
                     {"voice", config.tts == TtsEngine::Piper ? config.piperVoice
                                                              : config.tts == TtsEngine::Espeak ? "espeak" : "none"},
                     {"mode", info.mode},
@@ -498,6 +500,7 @@ struct WebServer::Impl {
             if (!pick("chat", [&](const std::string& n) { return m.UseChat(n); })) return;
             if (!pick("image", [&](const std::string& n) { return m.UseImage(n); })) return;
             if (!pick("persona", [&](const std::string& n) { return m.UsePersona(n); })) return;
+            if (!pick("input", [&](const std::string& n) { return m.UseInput(n); })) return;
             SendJson(res, m.ToJson());
         });
         server.Get("/api/skills", [this](const httplib::Request&, httplib::Response& res) { SendJson(res, Skills()); });

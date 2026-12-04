@@ -76,7 +76,7 @@ or `./r.ps1` (which builds first); `b.ps1` and `bt.ps1` only build and test.
 | `model` | none | Anthropic only, and required with it: the model ID to use |
 | `effort`, `max-tokens` | `low`, `16000` | Anthropic only |
 | `fallbacks` | off | Anthropic only: ask for server-side refusal fallbacks (on models that support them) |
-| `refine` / `no-refine` | on | Tidy up mis-heard or loose requests with a local model ([how](architecture.md#tidying-up-what-it-heard)) |
+| `refine` / `no-refine` | on | The input model: a second LLM every request passes through before the chat model, tidying mis-heard or loose requests ([how](architecture.md#tidying-up-what-it-heard)). Also the page's Input list ([models.md](models.md)) |
 | `skill-router` / `no-skill-router` | on | Let that model pick the skills itself with tool calls, when it can (`"refine-model": "qwen2.5:3b"` can; deepseek-r1 can't) ([how](architecture.md#routing-with-tool-calls)) |
 | `refine-model` | the `ollama-model` | A smaller, faster model for that, e.g. `qwen2.5:3b` |
 
