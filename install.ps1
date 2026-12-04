@@ -69,6 +69,10 @@
     Overwrite hey-computer.json from the example (the old one is kept as
     hey-computer.json.bak). Without it, an existing file is only updated
     with the options you pass.
+.PARAMETER Prebuilt
+    Download the newest release's hey-computer (and the built web page)
+    instead of building it: no compiler, no Visual Studio Build Tools, no
+    test run. Windows and Linux x64.
 .PARAMETER DryRun
     Say what would be done, change nothing.
 .PARAMETER Yes
@@ -85,6 +89,9 @@
 .EXAMPLE
     ./install.ps1 -Skip prereqs,ollama,models -Clean
     Rebuild and retest on a machine that's already set up.
+.EXAMPLE
+    ./install.ps1 -Prebuilt -Location Melbourne
+    Everything except the toolchain and the build: uses the newest release.
 .EXAMPLE
     ./install.ps1 -DryRun
 #>
@@ -112,6 +119,7 @@ param(
     [switch]$RemoveAutostart,
     [switch]$DesktopShortcut,
     [switch]$ForceConfig,
+    [switch]$Prebuilt,
     [switch]$DryRun,
     [switch]$Yes
 )
@@ -468,6 +476,34 @@ function Invoke-Build {
     $Done.Add('build')
 }
 
+function Install-Prebuilt {
+    Write-Step 'Prebuilt release'
+    if (Test-AppRunning) { throw "$ExeName is running, which locks the old build. Close it, then run this again." }
+    $platform = if ($OnWindows) { 'windows-x64' }
+                elseif (-not $OnMac -and [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'X64') { 'linux-x64' }
+                else { throw 'There is no prebuilt release for this platform; leave out -Prebuilt to build it.' }
+    Invoke-Action "download the newest release ($platform) into bin/ and web/dist/" {
+        $headers = @{ 'User-Agent' = 'hey-computer-install'; 'Accept' = 'application/vnd.github+json' }
+        $release = Invoke-RestMethod 'https://api.github.com/repos/cschladetsch/CppComputerVoice/releases/latest' -Headers $headers
+        $asset = $release.assets | Where-Object { $_.name -like "*-$platform.zip" } | Select-Object -First 1
+        if (-not $asset) { throw "release $($release.tag_name) has no $platform package" }
+        $zip = Join-Path ([IO.Path]::GetTempPath()) $asset.name
+        $unpacked = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetFileNameWithoutExtension($asset.name))
+        Invoke-WebRequest $asset.browser_download_url -OutFile $zip -Headers $headers
+        if (Test-Path $unpacked) { Remove-Item -Recurse -Force $unpacked }
+        Expand-Archive $zip -DestinationPath $unpacked -Force
+        # Only the built parts: the scripts, docs and examples come from this checkout.
+        Copy-Item -Recurse -Force (Join-Path $unpacked 'bin') $Root
+        New-Item -ItemType Directory -Force (Join-Path $Root 'web') | Out-Null
+        Copy-Item -Recurse -Force (Join-Path $unpacked 'web/dist') (Join-Path $Root 'web')
+        if (-not $OnWindows) { & chmod +x (Join-Path $Root 'bin/hey-computer') }
+        Remove-Item -Force $zip
+        Remove-Item -Recurse -Force $unpacked
+        Write-Info "installed $($release.tag_name)"
+    }
+    $Done.Add('prebuilt release')
+}
+
 function Invoke-Tests {
     Write-Step 'Tests'
     Invoke-Action "bt.ps1 -SkipBuild -Preset $Preset" {
@@ -562,14 +598,17 @@ if ($RemoveAutostart) { Remove-Autostart; exit 0 }
 Write-Host "CppComputerVoice install in $Root$(if ($DryRun) { ' (dry run: nothing will change)' })" -ForegroundColor Green
 $started = Get-Date
 try {
-    if (Test-Step 'prereqs') { Install-Prereqs }
+    if ($Prebuilt) {
+        if ((Test-Step 'prereqs') -and -not $Only) { Write-Step 'Toolchain'; Write-Info 'not needed with -Prebuilt' }
+    } elseif (Test-Step 'prereqs') { Install-Prereqs }
     if (Test-Step 'store') { Install-Store }
     if ((Test-Step 'ollama') -and $Llm -ne 'anthropic') { Install-Ollama }
     elseif (Test-Step 'ollama') { Write-Step 'Ollama'; Write-Info 'skipped with -Llm anthropic (the tidy-up model then needs Ollama elsewhere, or "refine": false)' }
     if (Test-Step 'models') { Install-Models }
     if (Test-Step 'config') { Install-Config }
-    if (Test-Step 'build') { Invoke-Build }
-    if (Test-Step 'test') { Invoke-Tests }
+    if ($Prebuilt -and (Test-Step 'build')) { Install-Prebuilt }
+    elseif (Test-Step 'build') { Invoke-Build }
+    if ((Test-Step 'test') -and -not $Prebuilt) { Invoke-Tests }
     if (Test-Step 'speech') { Install-Speech }
     if (Test-Step 'autostart') { Install-Autostart }
     if (Test-Step 'shortcut') { Install-Shortcut }

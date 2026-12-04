@@ -80,6 +80,7 @@ git clone https://github.com/cschladetsch/CppComputerVoice
 cd CppComputerVoice
 ./install.ps1 -Location Melbourne                  # everything, with defaults
 ./install.ps1 -RefineModel qwen2.5:3b -Vision -Autostart -DesktopShortcut
+./install.ps1 -Prebuilt -Location Melbourne        # no compiler: the newest release's build
 ./install.ps1 -DryRun                              # show what it would do
 ```
 
@@ -104,6 +105,7 @@ flowchart LR
 | `-ModelHome D:\models` | The shared model folder (default `~/.models`, which every app finds by itself; anything else is saved as `DEEPSEEK_MODEL_HOME`). Ollama is pointed at it with `OLLAMA_MODELS` unless it already has models elsewhere |
 | `-OllamaUrl http://box:11434` | Use Ollama on another machine (nothing is installed locally; models are pulled there) |
 | `-Preset clang-cl`, `-Clean` | Build preset, full rebuild |
+| `-Prebuilt` | Download the newest [release](https://github.com/cschladetsch/CppComputerVoice/releases) (Windows or Linux x64) instead of building: no Visual Studio Build Tools, no LLVM, no test run |
 | `-GitHubCli` | Also install `gh`, for "what's failing in CI" |
 | `-Autostart`, `-RemoveAutostart` | Start when you sign in (Windows Startup folder, Linux autostart entry, macOS LaunchAgent), or undo it |
 | `-DesktopShortcut` | A desktop shortcut (Windows) |

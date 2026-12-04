@@ -1,0 +1,108 @@
+name: Release
+
+# Push a tag such as v0.2.0 to build and publish a release; install.ps1
+# -Prebuilt downloads the newest one. Run it by hand (Actions > Release >
+# Run workflow) to build the packages without publishing anything.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Web page
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Build
+        run: |
+          cmake --preset clang-cl -DHC_BUILD_TESTS=OFF
+          cmake --build --preset clang-cl
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "hey-computer-$($env:GITHUB_REF_NAME -replace '/', '-')-windows-x64"
+          $stage = Join-Path $env:RUNNER_TEMP $name
+          New-Item -ItemType Directory -Force "$stage/bin/plugins", "$stage/web" | Out-Null
+          Copy-Item bin/hey-computer.exe "$stage/bin/"
+          Copy-Item bin/plugins/* "$stage/bin/plugins/" -ErrorAction SilentlyContinue
+          # The C++ runtime, app-local, so no Visual C++ Redistributable is needed.
+          $crt = Get-ChildItem "$env:VCToolsRedistDir/x64" -Directory -Filter 'Microsoft.VC*.CRT' | Select-Object -First 1
+          Copy-Item "$($crt.FullName)/*.dll" "$stage/bin/"
+          Copy-Item -Recurse web/dist "$stage/web/dist"
+          Copy-Item hey-computer.example.json, actions.example.json, README.md "$stage/"
+          Compress-Archive -Path "$stage/*" -DestinationPath "$name.zip"
+          & "$stage/bin/hey-computer.exe" --help | Select-Object -First 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: hey-computer-*-windows-x64.zip
+
+  linux:
+    name: Linux x64
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-19 ninja-build libcurl4-openssl-dev zip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Web page
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Build
+        run: |
+          cmake --preset clang -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 -DHC_BUILD_TESTS=OFF
+          cmake --build --preset clang
+      - name: Package
+        run: |
+          name="hey-computer-${GITHUB_REF_NAME//\//-}-linux-x64"
+          stage="$RUNNER_TEMP/$name"
+          mkdir -p "$stage/bin/plugins" "$stage/web"
+          cp bin/hey-computer "$stage/bin/"
+          cp bin/plugins/* "$stage/bin/plugins/" 2>/dev/null || true
+          cp -r web/dist "$stage/web/dist"
+          cp hey-computer.example.json actions.example.json README.md "$stage/"
+          (cd "$stage" && zip -qr "$GITHUB_WORKSPACE/$name.zip" .)
+          "$stage/bin/hey-computer" --help | head -3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: hey-computer-*-linux-x64.zip
+
+  publish:
+    name: Publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" hey-computer-*.zip --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
