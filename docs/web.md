@@ -32,6 +32,8 @@ recognise goes to `hey-computer`: `./web.ps1 --llm anthropic --model MODEL_ID`, 
 - **Speak replies on the PC:** off by default, so the page is quiet. Turn it
   on and the PC says each reply. *Stop talking* (or Esc) interrupts it.
 - **New conversation** clears the LLM's history, as saying it would.
+- **Mute the mic** (when the PC is listening) stops it hearing anything
+  until you unmute; the tray icon's menu does the same.
 - **Skills** lists every skill in the order they are asked. Search it, and
   click one to put its first phrase in the box.
 - **Health** shows whether Ollama is up and which models it has loaded,
@@ -132,6 +134,7 @@ All JSON. POST bodies must be sent as `application/json`.
 | `POST /api/ask` `{"text", "speak"}` | `{kind, text, who, understoodAs, ms}`; `kind` is `skill`, `llm`, `stop`, `reset` or `error` |
 | `POST /api/say` `{"text"}` | Says the text on the PC |
 | `POST /api/stop` | Stops talking |
+| `POST /api/mute` `{"muted"}` | Stops (or starts) listening to the microphone; timers still go off |
 | `POST /api/reset` | Starts a new conversation |
 
 An event is `{id, type, text, source, who, time}`:
@@ -145,6 +148,7 @@ An event is `{id, type, text, source, who, time}`:
 | `announce` | a timer, a reminder, a finished picture | |
 | `stopped` | | |
 | `state` | `thinking`, `speaking` or `ready` | |
+| `muted` | `on` or `off`: the microphone was muted or unmuted (page or tray) | |
 
 ```bash
 curl -s -X POST http://127.0.0.1:8766/api/ask \

@@ -110,6 +110,10 @@ public:
     void Speak(std::string_view text);
     void StopSpeaking();
     void NewConversation();
+    /// Stops listening (the tray's or the page's "mute"): what the microphone
+    /// hears is dropped; timers still go off. Thread-safe.
+    void SetMuted(bool muted);
+    [[nodiscard]] bool Muted() const { return muted_.load(); }
     /// No microphone or console: just announce timers until stop (--web-only).
     void RunServer(const std::atomic<bool>& stop);
     /// The name replies are shown under ("Computer", "DeepSeek").
@@ -128,6 +132,7 @@ public:
     struct Health {
         bool voice = false;            // listening to a microphone or recording
         bool voiceDetector = false;    // Silero on
+        bool muted = false;
         std::size_t skippedNoise = 0;  // sounds the voice detector turned away
         std::vector<Timing> recent;    // newest last
     };
@@ -191,6 +196,7 @@ private:
     Clock::time_point nextPeek_{};  // Continue: next check for real words under steady noise
     std::optional<BargeInListener::Heard> bargedIn_;  // set when the last Say was interrupted
     std::atomic<std::size_t> skippedNoise_{0};
+    std::atomic<bool> muted_{false};
     std::size_t savedCount_ = 0;  // --save-utterances file numbering
     long long heardMs_ = -1;      // whisper time for the utterance being answered
     void Record(Timing t);

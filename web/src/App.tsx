@@ -103,12 +103,21 @@ export function App() {
     };
   }, [addEvent]);
 
+  // Muted from here, the tray or at start-up: the latest "state" event says so.
+  const [mutedLocal, setMuted] = useState<boolean | null>(null);
+  const muted = useMemo(() => {
+    for (let i = events.length - 1; i >= 0; --i) {
+      if (events[i].type === "muted") return events[i].text === "on";
+    }
+    return mutedLocal ?? status?.muted ?? false;
+  }, [events, mutedLocal, status]);
+
   const state = useMemo(() => {
     for (let i = events.length - 1; i >= 0; --i) if (events[i].type === "state") return events[i].text;
     return "ready";
   }, [events]);
 
-  const transcript = useMemo(() => events.filter((e) => e.type !== "state"), [events]);
+  const transcript = useMemo(() => events.filter((e) => e.type !== "state" && e.type !== "muted"), [events]);
 
   // Braces matter: newer browsers return a promise from scrollIntoView, and
   // React would call whatever an effect returns as its cleanup.
@@ -321,6 +330,15 @@ export function App() {
           <button className="ghost small" onClick={() => void action(api.stop)} disabled={state !== "speaking"} title="Esc">
             Stop talking
           </button>
+          {status?.mode === "voice" && (
+            <button
+              className={`ghost small ${muted ? "on" : ""}`}
+              onClick={() => void action(async () => setMuted((await api.mute(!muted)).muted))}
+              title="Stop or start listening to the PC's microphone"
+            >
+              {muted ? "Unmute the mic" : "Mute the mic"}
+            </button>
+          )}
           <button className="ghost small" onClick={() => void action(api.reset)}>
             New conversation
           </button>

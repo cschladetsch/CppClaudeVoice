@@ -91,6 +91,7 @@ struct WebServer::Impl {
 
     Impl(Assistant& a, const Config& c, Info i) : assistant(a), config(c), info(std::move(i)) {}
     const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+    std::function<void(bool)> onMuted;  // tells the tray
 
     void Push(const Assistant::Event& e) {
         {
@@ -151,6 +152,7 @@ struct WebServer::Impl {
                     {"voice", config.tts == TtsEngine::Piper ? config.piperVoice
                                                              : config.tts == TtsEngine::Espeak ? "espeak" : "none"},
                     {"mode", info.mode},
+                    {"muted", assistant.Muted()},
                     {"skills", info.skills.size()}};
     }
 
@@ -180,6 +182,7 @@ struct WebServer::Impl {
         return json{{"uptimeS", std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count()},
                     {"mode", info.mode},
                     {"listening", h.voice},
+                    {"muted", h.muted},
                     {"voiceDetector", h.voiceDetector},
                     {"skippedNoise", h.skippedNoise},
                     {"ollama", std::move(ollama)},
@@ -327,6 +330,14 @@ struct WebServer::Impl {
             assistant.StopSpeaking();
             SendJson(res, json{{"ok", true}});
         });
+        server.Post("/api/mute", [this](const httplib::Request& req, httplib::Response& res) {
+            auto body = Body(req, res);
+            if (!body) return;
+            const bool muted = body->value("muted", true);
+            assistant.SetMuted(muted);
+            if (onMuted) onMuted(muted);
+            SendJson(res, json{{"muted", muted}});
+        });
         server.Post("/api/reset", [this](const httplib::Request&, httplib::Response& res) {
             assistant.NewConversation();
             Push({.type = "reply", .text = "Okay, starting a new conversation.", .source = "reset"});
@@ -406,6 +417,8 @@ void WebServer::Stop() {
         d.speaker.join();
     }
 }
+
+void WebServer::OnMuted(std::function<void(bool)> f) { impl_->onMuted = std::move(f); }
 
 int WebServer::Port() const { return impl_->port; }
 

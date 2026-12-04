@@ -93,6 +93,8 @@ Speech recognition (whisper.cpp)
                           keeps listening, so you can just carry on ("and tomorrow?");
                           "thanks" or silence ends that
   --follow-up-seconds S   How long it keeps listening after a reply (default 10)
+  --no-tray               No icon in the Windows notification area (it offers mute, the web
+                          page and quit)
   --no-silero             Give every burst of sound to whisper. Normally Silero voice detection
                           (a 1 MB model) skips noise, music without singing and clicks first
   --silero-threshold P    Silero speech probability that counts as voice (default 0.5)
@@ -395,6 +397,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     bool noRefine = false;
     bool noSilero = false;
     bool noSkillRouter = false;
+    bool noTray = false;
     bool noFollowUp = false;
     bool noReady = false;
     const std::map<std::string_view, bool*> flags{
@@ -409,6 +412,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--no-refine", &noRefine},
         {"--no-silero", &noSilero},
         {"--no-skill-router", &noSkillRouter},
+        {"--no-tray", &noTray},
         {"--echo-test", &cfg.echoTest},
         {"--follow-up", &cfg.followUp},  // the default; kept so old configs still parse
         {"--no-follow-up", &noFollowUp},
@@ -460,6 +464,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     if (noRefine) cfg.refine = false;
     if (noSilero) cfg.silero = false;
     if (noSkillRouter) cfg.skillRouter = false;
+    if (noTray) cfg.tray = false;
     if (cfg.sileroThreshold <= 0.0f || cfg.sileroThreshold >= 1.0f) {
         return std::unexpected("--silero-threshold must be between 0 and 1");
     }
@@ -534,7 +539,7 @@ std::expected<std::vector<std::string>, std::string> ConfigFileArgs(std::string_
         const std::string flag = "--" + key;
         if (value.is_boolean()) {
             // Options that default on are turned off with --no-<key>; the rest default off.
-            const bool defaultsOn = key == "chime" || key == "skills" || key == "open-image" || key == "barge-in" || key == "echo-cancel" || key == "refine" || key == "silero" || key == "skill-router" || key == "follow-up" || key == "ready";
+            const bool defaultsOn = key == "chime" || key == "skills" || key == "open-image" || key == "barge-in" || key == "echo-cancel" || key == "refine" || key == "silero" || key == "skill-router" || key == "tray" || key == "follow-up" || key == "ready";
             if (value.get<bool>()) {
                 if (!defaultsOn) out.push_back(flag);
             } else if (defaultsOn) {

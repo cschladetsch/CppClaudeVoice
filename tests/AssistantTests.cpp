@@ -609,3 +609,16 @@ TEST(VoiceDetection, EnoughSpeech) {
     EXPECT_FALSE(hc::EnoughSpeech(probs, 0.5f, 5));
     EXPECT_FALSE(hc::EnoughSpeech({}, 0.5f, 1));
 }
+
+TEST(Mute, MutedHearsNothing) {
+    Rig rig;
+    rig.script.Say("computer what time is it", milliseconds{1500}).Pause(milliseconds{2000});
+    const std::atomic<bool> stop{false};
+    hc::Assistant assistant{rig.config, rig.llm, rig.skills, rig.speech,
+                            hc::Assistant::Ears{.mic = rig.script, .wake = rig.stt, .stt = rig.stt, .now = [&rig] { return rig.now; }}};
+    assistant.SetMuted(true);
+    EXPECT_TRUE(assistant.Muted());
+    assistant.Run(stop);
+    EXPECT_TRUE(rig.llm.asked.empty());
+    EXPECT_TRUE(assistant.GetHealth().muted);
+}

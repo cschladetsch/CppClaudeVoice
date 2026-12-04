@@ -285,15 +285,18 @@ To start it when you sign in to Windows:
 ```
 
 This starts at sign-in, not at boot before anyone logs on: it needs your
-microphone, speakers and desktop. On Linux it writes an autostart entry and
+microphone, speakers and desktop. On Windows a dot in the notification area
+shows it's running (green listening, grey muted); right-click it to mute the
+microphone, open the web page or quit (`--no-tray` hides it). On Linux it writes an autostart entry and
 on macOS a LaunchAgent. The Ollama installer normally starts Ollama at
 sign-in too; if yours doesn't, start it from the Start menu.
 
 ## Notes and limits
 
 - Wake spotting runs whisper on the first 2.5 s of every utterance, roughly
-  50 to 150 ms of CPU each with `tiny.en`. It only runs when the VAD hears
-  something, but a TV in the room keeps it busy.
+  50 to 150 ms of CPU each with `tiny.en`. It only runs when the Silero
+  voice detector hears a voice, so music and noise cost almost nothing, but
+  a TV with people talking still keeps it busy.
 - Echo cancellation needs Windows and the default microphone. On macOS and
   Linux, or with `--device`, the microphone hears the speakers, so barge-in
   works best with headphones or the volume down.

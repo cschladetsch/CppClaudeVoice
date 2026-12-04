@@ -145,6 +145,7 @@ struct Config {
     bool webOnly = false;            // --web-only: the page is the only input (no microphone or stdin)
     std::string webHost = "127.0.0.1";
     int webPort = 8766;
+    bool tray = true;  // --no-tray: no notification-area icon (Windows)
     std::optional<std::filesystem::path> webRoot;  // default <repo>/web/dist
 
     // Storage / misc

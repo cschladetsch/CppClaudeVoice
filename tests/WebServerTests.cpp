@@ -239,3 +239,15 @@ TEST(WebServer, HealthShowsOllamaAndTimings) {
     EXPECT_GE(h["recent"][0]["answerMs"].get<int>(), 0);
     EXPECT_GE(h["recent"][0]["totalMs"].get<int>(), h["recent"][0]["answerMs"].get<int>());
 }
+
+TEST(WebServer, MuteFromThePage) {
+    Rig r;
+    bool told = false;
+    r.server->OnMuted([&](bool m) { told = m; });
+    EXPECT_EQ(r.Post("/api/mute", {{"muted", true}})["muted"], true);
+    EXPECT_TRUE(r.assistant->Muted());
+    EXPECT_TRUE(told);
+    EXPECT_EQ(r.Get("/api/status")["muted"], true);
+    r.Post("/api/mute", {{"muted", false}});
+    EXPECT_FALSE(r.assistant->Muted());
+}

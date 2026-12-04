@@ -162,6 +162,15 @@ void Assistant::Run(const std::atomic<bool>& stop) {
             if (ears_->mic.Finished() && !segmenter_.InSpeech()) return;
         }
         const auto pcm = ears_->mic.Read(std::chrono::milliseconds{100});
+        if (muted_.load()) {
+            if (segmenter_.InSpeech() || state_ != State::Idle) {
+                segmenter_.Reset();
+                pending_.clear();
+                pendingQuestion_.clear();
+                Enter(State::Idle);
+            }
+            continue;
+        }
         for (auto& utterance : segmenter_.Push(pcm)) {
             OnUtterance(utterance);
             if (stop.load()) return;
@@ -545,6 +554,7 @@ void Assistant::Record(Timing t) {
 Assistant::Health Assistant::GetHealth() const {
     Health h{.voice = ears_.has_value(),
              .voiceDetector = ears_ && ears_->vad != nullptr,
+             .muted = muted_.load(),
              .skippedNoise = skippedNoise_.load(),
              .recent = {}};
     std::scoped_lock lock{timingsMutex_};
@@ -587,6 +597,12 @@ void Assistant::Speak(std::string_view text) {
 }
 
 void Assistant::StopSpeaking() { speech_.Interrupt(); }
+
+void Assistant::SetMuted(bool muted) {
+    if (muted_.exchange(muted) == muted) return;
+    spdlog::info(muted ? "microphone muted" : "listening again");
+    Emit({.type = "muted", .text = muted ? "on" : "off"});
+}
 
 void Assistant::NewConversation() {
     std::scoped_lock lock{answerMutex_};

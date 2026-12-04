@@ -10,6 +10,8 @@
 #include "Ollama.hpp"
 #include "Refiner.hpp"
 #include "SkillRouter.hpp"
+#include "Tray.hpp"
+#include "Desktop.hpp"
 #include "Skill.hpp"
 #include "Stt.hpp"
 #include "Tts.hpp"
@@ -20,6 +22,7 @@
 #include <atomic>
 #include <csignal>
 #include <filesystem>
+#include <cctype>
 #include <format>
 #include <fstream>
 #include <sstream>
@@ -203,14 +206,33 @@ int main(int argc, char** argv) {
     };
     // --serve: the web page's API alongside whichever mode runs (--web-only: on its own).
     std::unique_ptr<hc::WebServer> web;
+    std::unique_ptr<hc::Tray> tray;
     auto serve = [&](hc::Assistant& assistant, std::string mode) -> bool {
-        if (!config.serve) return true;
-        web = std::make_unique<hc::WebServer>(assistant, config,
-                                              hc::WebServer::Info{.mode = std::move(mode), .skills = hc::ListSkills(config)});
-        if (auto ok = web->Start(); !ok) {
-            spdlog::error("web page: {}", ok.error());
-            web.reset();
-            return false;
+        if (config.serve) {
+            web = std::make_unique<hc::WebServer>(
+                assistant, config, hc::WebServer::Info{.mode = mode, .skills = hc::ListSkills(config)});
+            if (auto ok = web->Start(); !ok) {
+                spdlog::error("web page: {}", ok.error());
+                web.reset();
+                return false;
+            }
+        }
+        // The notification-area icon: mute, the page, quit (Windows; not with --text).
+        if (config.tray && mode != "text") {
+            hc::TrayActions actions{.setMuted = [&assistant](bool m) { assistant.SetMuted(m); },
+                                    .openPage = {},
+                                    .quit = [] { g_stop.store(true); }};
+            if (web) {
+                actions.openPage = [port = web->Port()] {
+                    if (auto ok = hc::SystemDesktop()->OpenUri(std::format("http://127.0.0.1:{}/", port)); !ok) {
+                        spdlog::warn("opening the page: {}", ok.error());
+                    }
+                };
+            }
+            std::string name = config.wakeWords.empty() ? std::string{"computer"} : config.wakeWords.front();
+            if (!name.empty()) name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+            tray = hc::Tray::Start("Hey " + name, std::move(actions));
+            if (tray && web) web->OnMuted([t = tray.get()](bool m) { t->ShowMuted(m); });
         }
         return true;
     };
@@ -220,6 +242,7 @@ int main(int argc, char** argv) {
         assistant.SetRouter(route);
         if (!serve(assistant, "web")) return 1;
         assistant.RunServer(g_stop);
+        tray.reset();
         web->Stop();
     } else if (config.textMode) {
         hc::Assistant assistant{config, **llm, skills, voice, std::nullopt};
@@ -259,6 +282,7 @@ int main(int argc, char** argv) {
         assistant.SetRouter(route);
         if (!serve(assistant, "voice")) return 1;
         assistant.Run(g_stop);
+        tray.reset();
         if (web) web->Stop();
     }
     std::cout << "\nBye.\n";

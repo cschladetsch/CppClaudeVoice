@@ -45,6 +45,7 @@ add_library(hc_core STATIC
     SkillRouter.cpp
     StateFile.cpp
     StreamText.cpp
+    Tray.cpp
     Stt.cpp
     Tts.cpp
     Utterance.cpp

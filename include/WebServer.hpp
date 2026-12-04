@@ -5,6 +5,7 @@
 #include "Skill.hpp"
 
 #include <expected>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -23,6 +24,7 @@ namespace hc {
 ///   POST /api/say      {"text": "..."}: say it on this PC
 ///   POST /api/stop     stop talking
 ///   POST /api/reset    start a new conversation
+///   POST /api/mute     {"muted": true}: stop (or start) listening to the microphone
 ///
 /// POSTs must be application/json, any request carrying an Origin must come
 /// from this server's own page (or the Vite dev server on :5173), and on
@@ -45,6 +47,8 @@ public:
     std::expected<void, std::string> Start();
     void Stop();
     [[nodiscard]] int Port() const;
+    /// Called when the page mutes or unmutes the microphone (to update the tray).
+    void OnMuted(std::function<void(bool)> f);
 
     struct Impl;
 

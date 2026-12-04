@@ -9,6 +9,7 @@ export interface Status {
   refineModel: string;
   voice: string;
   mode: "voice" | "text" | "web";
+  muted: boolean;
   skills: number;
 }
 
@@ -23,7 +24,7 @@ export interface Skill {
 /** Something that happened, by voice, console or this page. */
 export interface AssistantEvent {
   id: number;
-  type: "you" | "understood" | "partial" | "reply" | "announce" | "stopped" | "state";
+  type: "you" | "understood" | "partial" | "reply" | "announce" | "stopped" | "state" | "muted";
   text: string; // state: thinking/speaking/ready; partial: the reply so far
   source: string; // you: voice/text/web; reply: skill/llm/reset/error
   who: string;
@@ -77,6 +78,7 @@ export const api = {
   say: (text: string) => post<{ ok: boolean }>("/api/say", { text }),
   stop: () => post<{ ok: boolean }>("/api/stop"),
   reset: () => post<{ ok: boolean }>("/api/reset"),
+  mute: (muted: boolean) => post<{ muted: boolean }>("/api/mute", { muted }),
 };
 
 /**
