@@ -52,6 +52,7 @@ result when it is ready, through `ISkill::Poll`.
 | 28 | `focus` | "focus for 25 minutes", "start a pomodoro", "how long is left", "stop focusing" | `focus.minutes`, `.break`, `.mute`, `.pause-notifications` |
 | 29 | `alarm` | "set an alarm for 7 am", "wake me up at 6:30", "remind me at 5 pm to call Mum", "what alarms do I have", "cancel my alarms" | |
 | 30 | `timer` | "set a timer for 10 minutes", "remind me in 20 minutes to check the oven", "how much time is left", "cancel the timer" | |
+| 34 | `memory` | "remember that my car is on level 3", "what do you remember", "forget about my car", "forget everything"; then just ask "where did I park?" | `--state-dir` |
 | 35 | `notes` | "note that the plumber comes Tuesday", "take a note: buy milk", "read my notes" | `--notes-file` |
 | 40 | `clock` | "what time is it", "what's the date", "what day is it" | |
 | 44 | `network` | "am I online", "what Wi-Fi am I on", "turn Wi-Fi off", "run a speed test", "what's my public IP" | |
@@ -83,6 +84,13 @@ conversation" clears the LLM's history, and the [routines](#routines) and
 [follow-ups](#follow-ups) below.
 
 Some notes that the table can't hold:
+
+- **Memory and notes differ.** A note goes to a markdown file for you to
+  read. Something you ask it to *remember* goes to the LLM with every
+  question from then on (in `memory.json` in the state folder, so it lasts
+  across restarts), so "where did I park?" or "what am I allergic to?" is
+  answered from it. "Remember to ..." is still a reminder, for the timer or
+  alarm.
 
 - **Mute** mutes every other program, including ones that start later, but
   never the assistant itself; "unmute" restores exactly what it muted, and

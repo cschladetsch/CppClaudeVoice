@@ -32,6 +32,7 @@ add_library(hc_core STATIC
     EchoCancel.cpp
     Http.cpp
     ImageGen.cpp
+    Memory.cpp
     Models.cpp
     Paths.cpp
     Ollama.cpp

@@ -34,7 +34,7 @@ json AnthropicClient::BuildRequest(bool stream) const {
         {"messages", history_},
         {"output_config", {{"effort", options_.effort}}},
     };
-    if (!options_.systemPrompt.empty()) body["system"] = options_.systemPrompt;
+    if (const std::string system = WithMemory(options_.systemPrompt); !system.empty()) body["system"] = system;
     if (stream) body["stream"] = true;
     if (options_.serverFallbacks) body["fallbacks"] = "default";  // only models that support it accept this
     return body;

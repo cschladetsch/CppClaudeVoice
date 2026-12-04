@@ -28,8 +28,8 @@ void OllamaClient::Remember(std::string_view userText, std::string_view reply) {
 
 json OllamaClient::BuildRequest(bool stream) const {
     json messages = json::array();
-    if (!options_.systemPrompt.empty()) {
-        messages.push_back({{"role", "system"}, {"content", options_.systemPrompt}});
+    if (const std::string system = WithMemory(options_.systemPrompt); !system.empty()) {
+        messages.push_back({{"role", "system"}, {"content", system}});
     }
     for (const auto& m : history_) messages.push_back(m);
 

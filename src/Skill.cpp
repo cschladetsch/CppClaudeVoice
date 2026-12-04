@@ -2,6 +2,7 @@
 
 #include "Config.hpp"
 #include "Http.hpp"
+#include "Memory.hpp"
 #include "Plugins.hpp"
 #include "SkillRouter.hpp"
 
@@ -129,12 +130,16 @@ bool SkillEnabled(const Config& config, std::string_view name) {
     return config.onlySkills.empty() || std::ranges::contains(config.onlySkills, name);
 }
 
-SkillSet BuildSkills(const Config& config, FetchFn fetch, ClockSource clock) {
+SkillSet BuildSkills(const Config& config, FetchFn fetch, ClockSource clock, std::shared_ptr<Memory> memory) {
     SkillSet set;
     if (!config.skills) return set;
     auto catalog = std::make_shared<std::vector<SkillListing>>();
-    const SkillContext ctx{
-        .config = config, .fetch = std::move(fetch), .clock = std::move(clock), .catalog = catalog};
+    if (!memory) memory = std::make_shared<Memory>();
+    const SkillContext ctx{.config = config,
+                           .fetch = std::move(fetch),
+                           .clock = std::move(clock),
+                           .catalog = catalog,
+                           .memory = std::move(memory)};
     for (const SkillInfo* info : SkillRegistry::All()) {
         if (!SkillEnabled(config, info->name)) continue;
         if (auto skill = info->make(ctx)) {

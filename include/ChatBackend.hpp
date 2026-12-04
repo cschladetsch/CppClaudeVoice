@@ -2,10 +2,13 @@
 
 #include <expected>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 
 namespace hc {
+
+class Memory;
 
 /// Receives a reply as it is written, a few words at a time. Return false to
 /// stop the model early (the reply was interrupted); what came so far stands.
@@ -40,6 +43,17 @@ public:
     [[nodiscard]] virtual std::size_t Turns() const = 0;
     /// Human-readable name used in console output ("DeepSeek", "Anthropic").
     [[nodiscard]] virtual std::string Name() const = 0;
+
+    /// Facts the person asked to be remembered, added to the system prompt
+    /// of every request from now on.
+    void SetMemory(std::shared_ptr<const Memory> memory) { memory_ = std::move(memory); }
+
+protected:
+    /// systemPrompt plus the remembered facts, if any.
+    [[nodiscard]] std::string WithMemory(const std::string& systemPrompt) const;
+
+private:
+    std::shared_ptr<const Memory> memory_;
 };
 
 }  // namespace hc

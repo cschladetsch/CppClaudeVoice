@@ -79,6 +79,8 @@ struct SkillContext {
     /// order. Filled by BuildSkills once all skills are made (so the help skill
     /// can describe the plugins too); null outside BuildSkills.
     std::shared_ptr<const std::vector<SkillListing>> catalog;
+    /// What the person asked to be remembered, shared with the LLM backend.
+    std::shared_ptr<class Memory> memory{};
 };
 
 /// Built-in skill kinds, populated by HC_REGISTER_SKILL at static-init time.
@@ -135,7 +137,10 @@ bool SkillEnabled(const Config& config, std::string_view name);
 
 /// Every enabled built-in skill, plus the plugins in config.pluginDir (or
 /// the default plugin directory).
-SkillSet BuildSkills(const Config& config, FetchFn fetch = DefaultFetch(), ClockSource clock = ClockSource::System());
+/// memory: the facts to share with the LLM; null keeps them in memory only
+/// for this session (StateFileFor(config, "memory.json") makes them last).
+SkillSet BuildSkills(const Config& config, FetchFn fetch = DefaultFetch(), ClockSource clock = ClockSource::System(),
+                     std::shared_ptr<class Memory> memory = nullptr);
 
 /// For --list-skills: built-ins and plugins, with priority and on/off.
 std::string DescribeSkills(const Config& config);

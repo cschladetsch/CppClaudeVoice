@@ -11,6 +11,7 @@
 #include "Refiner.hpp"
 #include "SkillRouter.hpp"
 #include "Tray.hpp"
+#include "Memory.hpp"
 #include "Desktop.hpp"
 #include "Skill.hpp"
 #include "Stt.hpp"
@@ -190,7 +191,10 @@ int main(int argc, char** argv) {
     auto llm = MakeBackend(config);
     if (!llm) return Fail(llm.error());
 
-    hc::SkillSet skills = hc::BuildSkills(config);
+    // "remember that ...": kept in the state dir and given to the LLM with every question.
+    auto memory = std::make_shared<hc::Memory>(hc::StateFileFor(config, "memory.json"));
+    (*llm)->SetMemory(memory);
+    hc::SkillSet skills = hc::BuildSkills(config, hc::DefaultFetch(), hc::ClockSource::System(), memory);
     hc::Speech& voice = **speech;
     for (const auto& ack : config.acknowledgements) {
         if (auto ok = voice.Prepare(ack); !ok) spdlog::warn("preparing '{}': {}", ack, ok.error());
