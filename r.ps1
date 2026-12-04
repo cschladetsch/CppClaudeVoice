@@ -21,7 +21,7 @@
     Listen, and serve the web page too (its Sounds and Train panels).
 .EXAMPLE
     ./r.ps1 --remote
-    Also serve the web page to your phone (QR code under Health).
+    Also serve the web page to your phone (QR code under Phone on the PC's page).
 #>
 [CmdletBinding(PositionalBinding = $false)]
 param(

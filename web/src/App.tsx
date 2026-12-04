@@ -57,7 +57,7 @@ export function App() {
   const [speakHere, setSpeakHere] = useState<boolean>(() => !onThisPc && load("hc.speakHere", true));
   const [theme, setTheme] = useState<Theme>(() => load("hc.theme", "auto"));
   const [listening, setListening] = useState(false);
-  const [panel, setPanel] = useState<"none" | "skills" | "health" | "sounds" | "train">("none");
+  const [panel, setPanel] = useState<"none" | "skills" | "health" | "sounds" | "train" | "phone">("none");
   const showSkills = panel === "skills";
   const stopDictation = useRef<(() => void) | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -133,6 +133,10 @@ export function App() {
     return "ready";
   }, [events]);
 
+  // The server knows best (the page may be open on the PC at its network
+  // address); until it says, go by the address in the browser.
+  const pc = status?.onThisPc ?? onThisPc;
+
   const transcript = useMemo(() => events.filter((e) => !["state", "muted", "utterance", "trained"].includes(e.type)), [events]);
 
   // Braces matter: newer browsers return a promise from scrollIntoView, and
@@ -150,7 +154,7 @@ export function App() {
       setBusy(true);
       try {
         const r = await api.ask(q, speak);
-        if (speakHere && !onThisPc && r.text) sayHere(r.text);
+        if (speakHere && !pc && r.text) sayHere(r.text);
         if (!connected) {
           // No live stream: show the exchange from the reply itself.
           const now = Date.now();
@@ -165,7 +169,7 @@ export function App() {
         inputRef.current?.focus();
       }
     },
-    [busy, speak, speakHere, connected, addEvent],
+    [busy, speak, speakHere, pc, connected, addEvent],
   );
 
   const toggleMic = () => {
@@ -240,8 +244,16 @@ export function App() {
           >
             Health
           </button>
-          {onThisPc && (
+          {pc && (
             <>
+              <button
+                className="ghost"
+                onClick={() => setPanel((p) => (p === "phone" ? "none" : "phone"))}
+                aria-expanded={panel === "phone"}
+                title="Use this page from your phone: a QR code to scan"
+              >
+                Phone
+              </button>
               <button
                 className="ghost"
                 onClick={() => setPanel((p) => (p === "sounds" ? "none" : "sounds"))}
@@ -308,6 +320,7 @@ export function App() {
 
         {showSkills && <SkillsPanel skills={skills} onPick={(p) => { setInput(p); inputRef.current?.focus(); }} />}
         {panel === "health" && <HealthPanel />}
+        {panel === "phone" && <PhonePanel />}
         {panel === "sounds" && <SoundsPanel events={events} />}
         {panel === "train" && <TrainPanel events={events} />}
       </div>
@@ -365,7 +378,7 @@ export function App() {
             <input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} />
             <span>Speak replies on the PC</span>
           </label>
-          {!onThisPc && "speechSynthesis" in window && (
+          {!pc && "speechSynthesis" in window && (
             <label className="toggle">
               <input type="checkbox" checked={speakHere} onChange={(e) => setSpeakHere(e.target.checked)} />
               <span>Speak replies on this phone</span>
@@ -487,7 +500,6 @@ function HealthPanel() {
           Up for {Math.floor(h.uptimeS / 3600)} h {Math.floor((h.uptimeS % 3600) / 60)} min
         </li>
       </ul>
-      {onThisPc && <PhonePanel />}
       <p className="hint">Recent replies, newest first: whisper, answer, first sound, done.</p>
       {recent.length === 0 ? (
         <p className="none">Nothing spoken yet.</p>
@@ -529,39 +541,55 @@ function sayHere(text: string) {
 
 /** On the PC: the link (and QR code) a phone on the same network opens. */
 function PhonePanel() {
-  const [links, setLinks] = useState<string[] | null>(null);
+  const [r, setR] = useState<{ enabled: boolean; links: string[] } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     api
       .remote()
-      .then((r) => setLinks(r.enabled ? r.links : []))
-      .catch(() => setLinks([]));
+      .then(setR)
+      .catch((e) => setErr(e instanceof Error ? e.message : String(e)));
   }, []);
-  if (links === null) return null;
-  if (links.length === 0) {
+  if (err) return <aside className="skills phone">Can't ask the PC for its phone link: {err}</aside>;
+  if (!r) return <aside className="skills phone">Loading…</aside>;
+  if (!r.enabled) {
     return (
-      <p className="hint">
-        To use this page from your phone, start with <code>--remote</code> (or <code>"remote": true</code> in
-        hey-computer.json).
-      </p>
+      <aside className="skills phone" aria-label="Phone">
+        <p>Phone access is off.</p>
+        <p className="hint">
+          Restart Hey Computer with <code>--remote</code>, e.g. <code>./r.ps1 -SkipBuild --serve --remote</code> or{" "}
+          <code>./web.ps1 -Voice --remote</code>, or put <code>"remote": true</code> in hey-computer.json. Then open this
+          panel again for the QR code.
+        </p>
+      </aside>
+    );
+  }
+  if (r.links.length === 0) {
+    return (
+      <aside className="skills phone" aria-label="Phone">
+        <p>Phone access is on, but this PC has no network address to put in a link. Is it connected to Wi-Fi or Ethernet?</p>
+      </aside>
     );
   }
   return (
-    <div className="phone">
-      <p className="hint">On your phone (same Wi-Fi), scan this or open the link. Keep it private: it's the key.</p>
-      {links.map((link) => {
+    <aside className="skills phone" aria-label="Phone">
+      <p className="hint">
+        On your phone, on the same Wi-Fi, scan this or open the link. Keep it private: it's the key. If Windows asks
+        whether to allow Hey Computer on private networks, say yes.
+      </p>
+      {r.links.map((link) => {
         const qr = qrcode(0, "M");
         qr.addData(link);
         qr.make();
         return (
           <div key={link} className="qr">
-            <img src={qr.createDataURL(4, 2)} alt={`QR code for ${link}`} width={qr.getModuleCount() * 4 + 16} />
+            <img src={qr.createDataURL(5, 2)} alt={`QR code for ${link}`} width={qr.getModuleCount() * 5 + 20} />
             <a href={link} className="link">
               {link.replace(/token=.*/, "token=…")}
             </a>
           </div>
         );
       })}
-    </div>
+    </aside>
   );
 }
 

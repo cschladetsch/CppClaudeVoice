@@ -45,8 +45,11 @@ recognise goes to `hey-computer`: `./web.ps1 --llm anthropic --model MODEL_ID`, 
   whether the voice detector is on and how many noises it has ignored, and
   how long each recent reply took: whisper, the answer (a skill's reply or
   the LLM's first words), the first sound, and the end. The console logs the
-  same line after every reply. With `--remote` it also shows the phone link
-  as a QR code.
+  same line after every reply.
+- **Phone** (on the PC only) shows the QR code and link for your phone
+  with `--remote`, or how to turn it on. "On the PC" means opened at
+  127.0.0.1 or localhost, or at one of the PC's own network addresses; the
+  server tells the page which (`onThisPc` in `/api/status`).
 - **Speak replies on this phone:** shown when the page is opened from
   another device; reads replies out with that device's own voice.
 - **Sounds** (on the PC only) lists the last things the microphone picked
@@ -213,7 +216,7 @@ read the token. Use it at home, not on a shared network.
 
 Start with `--remote` (or `"remote": true` in hey-computer.json; it turns on
 `serve` too). The console prints a link per network address, and the PC's
-page shows it as a QR code under **Health**. Scan it with your phone on the
+page shows it as a QR code under **Phone** (a header button on the PC). Scan it with your phone on the
 same Wi-Fi; after that the phone just needs `http://PC-ADDRESS:8766/`.
 
 On the phone, **Speak replies on this phone** reads replies out in the

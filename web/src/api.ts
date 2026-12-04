@@ -10,6 +10,7 @@ export interface Status {
   voice: string;
   mode: "voice" | "text" | "web";
   muted: boolean;
+  onThisPc?: boolean; // the page is open on the PC itself (not a phone)
   skills: number;
 }
 

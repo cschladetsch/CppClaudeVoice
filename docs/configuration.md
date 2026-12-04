@@ -120,7 +120,7 @@ or `./r.ps1` (which builds first); `b.ps1` and `bt.ps1` only build and test.
 | `web-only` | off | Serve only the page: no microphone or console (what `./web.ps1` runs) |
 | `web-port` | `8766` | Its port (`0` picks a free one) |
 | `web-host` | `127.0.0.1` | Its address; anything but loopback lets your network use the assistant with no sign-in (use `remote` instead) |
-| `remote` | off | Use the page from a phone on your network, with a secret link (QR code under Health). Turns on `serve` |
+| `remote` | off | Use the page from a phone on your network, with a secret link (QR code under Phone on the PC's page). Turns on `serve` |
 | `remote-token` | made once, kept in the state dir | The secret the phone's link carries |
 | `web-root` | `web/dist` | Where the built page is |
 

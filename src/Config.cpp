@@ -141,7 +141,7 @@ Web page (./web.ps1 builds and starts it)
   --web-port N            Port (default 8766)
   --remote                Let your phone (or another PC on your network) use the page: it
                           listens on every address and asks for a secret link, printed at
-                          start-up and shown as a QR code under Health
+                          start-up and shown as a QR code under Phone on the web page
   --remote-token TOKEN    The secret in that link (default: made once, kept in --state-dir)
   --web-host HOST         Address to listen on (default 127.0.0.1; anything else lets other
                           machines drive this PC, including your actions.json commands)

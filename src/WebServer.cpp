@@ -144,6 +144,18 @@ struct WebServer::Impl {
     bool loopback = true;
     std::string token;  // --remote: what a request from elsewhere must carry
 
+    /// From this PC: by loopback (with one of its own names, so not DNS
+    /// rebinding), or from one of its own network addresses, which only it can
+    /// connect from (opening the page at http://192.168.x.y:8766 on the PC).
+    bool OnThisPc(const httplib::Request& req) const {
+        // A proxy on this PC (Tailscale Serve) also connects from loopback, but
+        // with its own name as Host: that's a phone, not this PC.
+        if (IsLoopbackAddress(req.remote_addr)) return AllowedHost(req.get_header_value("Host"), port);
+        std::string_view from = req.remote_addr;
+        if (from.starts_with("::ffff:")) from.remove_prefix(7);
+        return std::ranges::contains(info.addresses, from);
+    }
+
     std::vector<std::string> RemoteLinks() const {
         std::vector<std::string> out;
         for (const auto& a : info.addresses) {
@@ -321,12 +333,12 @@ struct WebServer::Impl {
                                                        req.get_param_value("token"));
                 if (!SameSecret(given, token)) {
                     if (req.path.starts_with("/api/")) {
-                        return refuse(401, "open the link the PC shows (Health panel, or its console) first");
+                        return refuse(401, "open the link the PC shows (the Phone button on its page, or its console) first");
                     }
                     res.status = 401;
                     res.set_content("<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\">"
                                     "<title>Hey Computer</title><p>Open the link shown on the PC instead: "
-                                    "the web page's Health panel has it as a QR code, and the console "
+                                    "the web page's Phone button shows it as a QR code, and the console "
                                     "prints it at start-up.</p>",
                                     "text/html; charset=utf-8");
                     return httplib::Server::HandlerResponse::Handled;
@@ -356,15 +368,13 @@ struct WebServer::Impl {
             }
         });
         server.Get("/api/remote", [this](const httplib::Request& req, httplib::Response& res) {
-            if (!IsLoopbackAddress(req.remote_addr) || !AllowedHost(req.get_header_value("Host"), port)) {
-                return SendError(res, 403, "only on the PC itself");
-            }
+            if (!OnThisPc(req)) return SendError(res, 403, "only on the PC itself");
             SendJson(res, json{{"enabled", config.remote}, {"links", config.remote ? RemoteLinks() : std::vector<std::string>{}}});
         });
 
         // Recordings of your voice and training: only on the PC itself.
         auto onThisPc = [this](const httplib::Request& req, httplib::Response& res) {
-            if (IsLoopbackAddress(req.remote_addr) && AllowedHost(req.get_header_value("Host"), port)) return true;
+            if (OnThisPc(req)) return true;
             SendError(res, 403, "only on the PC itself");
             return false;
         };
@@ -459,7 +469,11 @@ struct WebServer::Impl {
             SendJson(res, json{{"ok", true}, {"file", info.settingsFile.string()}});
         });
 
-        server.Get("/api/status", [this](const httplib::Request&, httplib::Response& res) { SendJson(res, Status()); });
+        server.Get("/api/status", [this](const httplib::Request& req, httplib::Response& res) {
+            auto s = Status();
+            s["onThisPc"] = OnThisPc(req);  // the page shows the PC-only panels from this
+            SendJson(res, s);
+        });
         server.Get("/api/skills", [this](const httplib::Request&, httplib::Response& res) { SendJson(res, Skills()); });
         server.Get("/api/health", [this](const httplib::Request&, httplib::Response& res) { SendJson(res, Health()); });
         server.Get("/api/history", [this](const httplib::Request&, httplib::Response& res) { SendJson(res, Since(0)); });
@@ -623,6 +637,9 @@ std::expected<void, std::string> WebServer::Start() {
     spdlog::info("web page: http://{}:{}/", bindHost == "0.0.0.0" ? "127.0.0.1" : bindHost, d.port);
     if (d.config.remote) {
         for (const auto& link : d.RemoteLinks()) spdlog::info("on your phone: {}", link);
+        if (d.RemoteLinks().empty()) {
+            spdlog::warn("--remote is on, but no network address was found for this PC: is it on Wi-Fi or Ethernet?");
+        }
     }
     return {};
 }

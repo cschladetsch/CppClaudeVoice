@@ -202,7 +202,7 @@ Gmail and Spotify.
 ```powershell
 ./web.ps1            # build and start it, then open http://127.0.0.1:8766/
 ./web.ps1 -Voice     # and keep listening on the microphone; the page shows what you say live
-./web.ps1 --remote   # and let your phone use it over Wi-Fi: scan the QR code under Health
+./web.ps1 --remote   # and let your phone use it over Wi-Fi: open the page on the PC, press Phone, scan the QR code
 ```
 
 A React page in [`web/`](web) with the assistant as its backend: type or
@@ -224,7 +224,7 @@ The options you'll most likely want:
 | `--disable-skills open,dictation`, `--list-skills` | Choose skills |
 | `--text`, `--tts none` | Type instead of talking; print instead of speaking |
 | `--serve`, `--web-only` | Also serve the [web page](docs/web.md); serve only the page |
-| `--remote` | Use the page from your phone over Wi-Fi: scan the QR code under Health |
+| `--remote` | Use the page from your phone over Wi-Fi: open the page on the PC, press Phone, scan the QR code |
 | `--no-skill-router` | Don't let the local model pick skills with tool calls (it does when the model supports them) |
 | `--no-silero`, `--silero-threshold 0.4` | Turn off the voice detector, or make it hear quieter speech |
 | `--state-dir DIR` | Where timers, alarms, remembered facts and the phone token are kept |

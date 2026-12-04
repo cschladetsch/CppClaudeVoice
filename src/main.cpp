@@ -20,6 +20,8 @@
 #include <ModelStore.hpp>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
+#include <cstdlib>
 #include <atomic>
 #include <csignal>
 #include <filesystem>
@@ -217,6 +219,13 @@ int main(int argc, char** argv) {
             std::vector<std::string> addresses;
             if (config.remote) {
                 if (auto a = hc::SystemDesktop()->LocalAddresses()) addresses = std::move(*a);
+                else spdlog::warn("can't list this PC's network addresses: {}", a.error());
+                // No IPv4 address found: the PC's name still works on most home networks.
+                if (std::ranges::none_of(addresses, [](const std::string& x) { return x.find(':') == std::string::npos; })) {
+                    const char* name = std::getenv("COMPUTERNAME");
+                    if (name == nullptr) name = std::getenv("HOSTNAME");
+                    if (name != nullptr && *name) addresses.emplace_back(name);
+                }
             }
             web = std::make_unique<hc::WebServer>(
                 assistant, config,

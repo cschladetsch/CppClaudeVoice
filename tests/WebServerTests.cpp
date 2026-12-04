@@ -434,3 +434,15 @@ TEST(WebServer, TuneScoresTheSession) {
     EXPECT_EQ(t["results"][0]["right"], false);
     EXPECT_EQ(t["results"][1]["right"], true);
 }
+
+TEST(WebServer, StatusSaysWhetherThePageIsOnThePc) {
+    RemoteRig r;
+    auto c = r.Client();
+    auto local = c.Get("/api/status");
+    ASSERT_TRUE(local);
+    EXPECT_EQ(json::parse(local->body)["onThisPc"], true);
+    // A phone (or a proxy on this PC, such as Tailscale Serve, with its own Host).
+    auto phone = c.Get("/api/status", httplib::Headers{{"Host", r.Lan()}, {"Authorization", std::string{"Bearer "} + RemoteRig::kToken}});
+    ASSERT_TRUE(phone);
+    EXPECT_EQ(json::parse(phone->body)["onThisPc"], false);
+}
