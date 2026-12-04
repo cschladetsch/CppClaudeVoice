@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
+#include <functional>
 #include <thread>
 #include <vector>
 
@@ -77,6 +78,13 @@ bool EnoughSpeech(std::span<const float> probs, float threshold, std::size_t min
     return static_cast<std::size_t>(voiced) >= minFrames;
 }
 
+float VoiceScore(std::span<const float> probs, std::size_t minFrames) {
+    if (minFrames == 0 || probs.size() < minFrames) return 0.0f;
+    std::vector<float> sorted(probs.begin(), probs.end());
+    std::ranges::nth_element(sorted, sorted.begin() + static_cast<std::ptrdiff_t>(minFrames - 1), std::greater<>{});
+    return sorted[minFrames - 1];
+}
+
 std::expected<std::unique_ptr<SileroVad>, std::string> SileroVad::Load(const std::filesystem::path& model,
                                                                        float threshold) {
     whisper_vad_context_params params = whisper_vad_default_context_params();
@@ -90,6 +98,7 @@ std::expected<std::unique_ptr<SileroVad>, std::string> SileroVad::Load(const std
 SileroVad::~SileroVad() { whisper_vad_free(ctx_); }
 
 std::expected<bool, std::string> SileroVad::HasSpeech(std::span<const float> pcm) {
+    lastScore_.reset();
     if (pcm.empty()) return false;
     if (!whisper_vad_detect_speech(ctx_, pcm.data(), static_cast<int>(pcm.size()))) {
         return std::unexpected("whisper_vad_detect_speech failed");
@@ -98,7 +107,9 @@ std::expected<bool, std::string> SileroVad::HasSpeech(std::span<const float> pcm
     const float* probs = whisper_vad_probs(ctx_);
     if (n <= 0 || probs == nullptr) return false;
     // About 160 ms of voice: "Computer" alone is longer than that, a door or a cough's voiced part rarely is.
-    return EnoughSpeech({probs, static_cast<std::size_t>(n)}, threshold_, 5);
+    const std::span<const float> all{probs, static_cast<std::size_t>(n)};
+    lastScore_ = VoiceScore(all, 5);
+    return EnoughSpeech(all, threshold_, 5);
 }
 
 std::string CleanTranscript(std::string_view raw) {

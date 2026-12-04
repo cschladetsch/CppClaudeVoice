@@ -602,3 +602,63 @@ textarea {
   word-break: break-all;
   font-size: 0.85em;
 }
+
+/* Sounds and Train panels. */
+.clips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.clips li {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+.clips li.kept {
+  opacity: 0.75;
+}
+.clip-head {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 0.9em;
+}
+.clip-head .when,
+.clip-head .len {
+  color: var(--muted, #888);
+  font-variant-numeric: tabular-nums;
+}
+.clip-head .what {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.clips audio {
+  width: 100%;
+  height: 32px;
+  margin: 4px 0;
+}
+.clips .label {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.clips .label input {
+  flex: 1;
+  min-width: 10em;
+}
+.train .prompt .say {
+  font-size: 1.5rem;
+  font-weight: 600;
+  margin: 12px 0;
+}
+.train .score {
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+.train .bad {
+  color: #c33;
+}
+.skills .clips li button {
+  display: inline-block;
+  width: auto;
+  padding: 4px 10px;
+}

@@ -24,7 +24,7 @@ export interface Skill {
 /** Something that happened, by voice, console or this page. */
 export interface AssistantEvent {
   id: number;
-  type: "you" | "understood" | "partial" | "reply" | "announce" | "stopped" | "state" | "muted";
+  type: "you" | "understood" | "partial" | "reply" | "announce" | "stopped" | "state" | "muted" | "utterance" | "trained";
   text: string; // state: thinking/speaking/ready; partial: the reply so far
   source: string; // you: voice/text/web; reply: skill/llm/reset/error
   who: string;
@@ -81,6 +81,43 @@ export const api = {
   mute: (muted: boolean) => post<{ muted: boolean }>("/api/mute", { muted }),
   /** The phone links (--remote). Only answers on the PC itself. */
   remote: () => call<{ enabled: boolean; links: string[] }>("/api/remote"),
+};
+
+/** Something the microphone picked up, kept on the PC (see UtteranceLog.hpp). */
+export interface Utterance {
+  name: string;
+  time: string;
+  seconds: number;
+  state: string;
+  voice: boolean | null;
+  voiceScore: number | null;
+  heard: string;
+  woke: boolean;
+  question: string;
+  kept: boolean;
+}
+
+export type Expect = "wake" | "command" | "ignore";
+export interface TrainingClip {
+  expect: Expect;
+  text: string;
+  record: Utterance;
+}
+export interface TuneResult {
+  tuning: { right: number; total: number; notes: string[]; changes: Record<string, unknown> };
+  results: { right: boolean; kept: string }[];
+  casesDir: string;
+}
+
+export const recordings = {
+  list: () => call<{ enabled: boolean; dir: string; casesDir: string; items: Utterance[] }>("/api/utterances"),
+  wav: (name: string) => `/api/utterances/${encodeURIComponent(name)}.wav`,
+  keep: (name: string, questions: string[]) => post<{ ok: boolean; file: string }>("/api/utterances/keep", { name, questions }),
+  training: () =>
+    call<{ training: boolean; available: boolean; settingsFile: string; prompts: { expect: Expect; text: string }[] }>("/api/train"),
+  train: (on: boolean) => post<{ training: boolean }>("/api/train", { on }),
+  tune: (clips: TrainingClip[]) => post<TuneResult>("/api/train/tune", { clips }),
+  apply: (changes: Record<string, unknown>) => post<{ ok: boolean; file: string }>("/api/train/apply", { changes }),
 };
 
 /** True when this page was opened on the PC itself rather than from a phone. */

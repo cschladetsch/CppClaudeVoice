@@ -18,7 +18,9 @@ Replies are spoken as they're written, so a long answer starts in about a
 second. It remembers what you tell it to ("remember that the wifi password
 is on the fridge"), keeps timers and alarms across restarts, and has a web
 page you can also use from your phone, with a Health panel that shows how
-long each stage takes.
+long each stage takes. A training mode learns your voice and room, and
+everything it heard recently can be replayed and turned into tests, all on
+your own PC.
 
 ![Demo: wake reply, weather, a timer, time, volume, a plugin and a DeepSeek answer](docs/demo.gif)
 
@@ -54,7 +56,7 @@ flowchart LR
 | [docs/accounts.md](docs/accounts.md) | Connecting Home Assistant, calendars, Gmail, Spotify and GitHub, and how `--login` works |
 | [docs/architecture.md](docs/architecture.md) | How it works: echo cancellation, wake spotting, listener states, barge-in, request routing, the tidy-up model, speech, core types, the build, model storage |
 | [docs/web.md](docs/web.md) | The web page: `./web.ps1`, the live transcript, the Health panel, using it from your phone, the HTTP API and how it's kept safe |
-| [docs/testing.md](docs/testing.md) | The tests, sanitizers, audio regression tests, CI and releases |
+| [docs/testing.md](docs/testing.md) | The tests, sanitizers, audio tests from your own recordings, training mode, CI and releases |
 | [docs/plugins.md](docs/plugins.md) | The C plugin ABI, with C and Rust examples |
 | [Resource use](#resource-use-and-running-all-the-time) | How much CPU and memory it takes, leaving it on, starting it at sign-in |
 
@@ -152,7 +154,7 @@ Or use the PowerShell scripts (Windows PowerShell 5.1 or pwsh 7, any OS):
 |---|---|
 | `./b.ps1 [-Preset clang] [-Clean] [-NoTests]` | Configure and build app + tests into `.\bin` |
 | `./bt.ps1 [-Preset clang] [-SkipBuild] [-Filter 'Weather*']` | `b.ps1`, then every GoogleTest suite. It takes no app options |
-| `./r.ps1 [-Preset clang] [-SkipBuild] [app args...]` | `b.ps1`, then run `hey-computer` with any app options, e.g. `./r.ps1 -v --text`, `./r.ps1 --save-utterances D:\wavs` |
+| `./r.ps1 [-Preset clang] [-SkipBuild] [app args...]` | `b.ps1`, then run `hey-computer` with any app options, e.g. `./r.ps1 -v --text`, `./r.ps1 --serve` |
 
 Other presets: `clang-cl` (LLVM's MSVC-style driver), `vs2022` (cl.exe),
 `release`, and `cuda` for GPU whisper (or `-DGGML_CUDA=ON`, `-DGGML_VULKAN=ON`,
@@ -163,11 +165,11 @@ clang++ can run out of memory on the MSVC C++23 STL headers (use
 `--preset clang-cl` or another LLVM version). `HC_BUILD_TESTS=OFF` skips the
 tests.
 
-The 343 tests run offline: the desktop, the web, the clock and the LLM
+The 361 tests run offline: the desktop, the web, the clock and the LLM
 are faked, and the plugin loader is tested against the real dice plugin.
 CI runs them on Linux (also under ASan and UBSan) and Windows on every push.
-Audio regression tests run real recordings through the listening loop on
-your PC. See [testing.md](docs/testing.md).
+Audio regression tests run real recordings, including your own from the
+web page, through the listening loop on your PC. See [testing.md](docs/testing.md).
 
 ## Run
 
@@ -226,7 +228,7 @@ The options you'll most likely want:
 | `--no-skill-router` | Don't let the local model pick skills with tool calls (it does when the model supports them) |
 | `--no-silero`, `--silero-threshold 0.4` | Turn off the voice detector, or make it hear quieter speech |
 | `--state-dir DIR` | Where timers, alarms, remembered facts and the phone token are kept |
-| `--save-utterances D:\wavs` | Save everything it hears as WAVs (for the [audio tests](docs/testing.md#audio-regression-tests)) |
+| `--keep-utterances 50` | How many recent sounds to keep on this PC for the Sounds and Train panels (`0` = none) |
 | `--no-tray` | No notification-area icon (Windows) |
 | `--listen-file talk.wav -v` | Run a recording through the pipeline to see what it heard |
 | `-v` | Debug logs |
@@ -244,6 +246,8 @@ src/
   SkillRouter.cpp   lets a local model pick a skill with a tool call
   Memory.cpp        facts to remember, sent to the LLM with every question
   StateFile.cpp     timers, alarms, memory and the phone token, kept across restarts
+  UtteranceLog.cpp  the last things it heard, kept on this PC; turns them into local tests
+  Training.cpp      training mode: the lines to say, scoring, suggested settings
   StreamText.cpp    splits streamed LLM text into lines and drops <think> parts
   Tray.cpp          the Windows notification-area icon (mute, web page, quit)
   Skill.cpp         ISkill registry, SkillSet, enable/disable, skill settings

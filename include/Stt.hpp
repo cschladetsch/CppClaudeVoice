@@ -3,6 +3,7 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -48,6 +49,9 @@ class VoiceDetector {
 public:
     virtual ~VoiceDetector() = default;
     virtual std::expected<bool, std::string> HasSpeech(std::span<const float> pcm) = 0;
+    /// How voice-like the last sound was: the highest threshold it would
+    /// still have passed (for training). nullopt if the detector can't say.
+    [[nodiscard]] virtual std::optional<float> LastScore() const { return std::nullopt; }
 };
 
 /// Silero VAD through whisper.cpp: a 1 MB model that takes about a
@@ -61,16 +65,21 @@ public:
     SileroVad& operator=(const SileroVad&) = delete;
 
     std::expected<bool, std::string> HasSpeech(std::span<const float> pcm) override;
+    [[nodiscard]] std::optional<float> LastScore() const override { return lastScore_; }
 
 private:
     SileroVad(whisper_vad_context* ctx, float threshold) : ctx_(ctx), threshold_(threshold) {}
     whisper_vad_context* ctx_;
     float threshold_;
+    std::optional<float> lastScore_;
 };
 
 /// The decision itself, from Silero's per-frame (32 ms) speech
 /// probabilities: at least minFrames frames at or over threshold.
 bool EnoughSpeech(std::span<const float> probs, float threshold, std::size_t minFrames);
+/// The highest threshold at which EnoughSpeech would still say yes (the
+/// minFrames-th highest probability; 0 with fewer frames than that).
+float VoiceScore(std::span<const float> probs, std::size_t minFrames);
 
 /// Removes whisper's non-speech annotations such as "[BLANK_AUDIO]" or "(music)".
 std::string CleanTranscript(std::string_view raw);

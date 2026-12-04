@@ -4,6 +4,8 @@
 
 #include "Paths.hpp"
 #include "StateFile.hpp"
+#include "Training.hpp"
+#include "UtteranceLog.hpp"
 
 #include <httplib.h>
 #include <nlohmann/json.hpp>
@@ -11,6 +13,9 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <array>
+#include <fstream>
+#include <iterator>
 #include <deque>
 #include <format>
 #include <mutex>
@@ -343,6 +348,103 @@ struct WebServer::Impl {
                 return SendError(res, 403, "only on the PC itself");
             }
             SendJson(res, json{{"enabled", config.remote}, {"links", config.remote ? RemoteLinks() : std::vector<std::string>{}}});
+        });
+
+        // Recordings of your voice and training: only on the PC itself.
+        auto onThisPc = [this](const httplib::Request& req, httplib::Response& res) {
+            if (IsLoopbackAddress(req.remote_addr) && AllowedHost(req.get_header_value("Host"), port)) return true;
+            SendError(res, 403, "only on the PC itself");
+            return false;
+        };
+        server.Get("/api/utterances", [this, onThisPc](const httplib::Request& req, httplib::Response& res) {
+            if (!onThisPc(req, res)) return;
+            auto& log = assistant.Utterances();
+            json items = json::array();
+            for (const auto& r : log.Recent()) items.push_back(r.ToJson());
+            SendJson(res, json{{"enabled", log.Enabled()},
+                               {"dir", log.Dir().string()},
+                               {"casesDir", LocalAudioCasesDir(config).string()},
+                               {"items", items}});
+        });
+        server.Get(R"(/api/utterances/([0-9.\-]+)\.wav)", [this, onThisPc](const httplib::Request& req, httplib::Response& res) {
+            if (!onThisPc(req, res)) return;
+            const auto wav = assistant.Utterances().Wav(req.matches[1].str());
+            if (!wav) return SendError(res, 404, "no such recording");
+            std::ifstream in{*wav, std::ios::binary};
+            std::string bytes{std::istreambuf_iterator<char>{in}, {}};
+            res.set_content(std::move(bytes), "audio/wav");
+        });
+        server.Post("/api/utterances/keep", [this, onThisPc](const httplib::Request& req, httplib::Response& res) {
+            if (!onThisPc(req, res)) return;
+            auto body = Body(req, res);
+            if (!body) return;
+            std::vector<std::string> questions;
+            for (const auto& q : body->value("questions", json::array())) {
+                if (q.is_string() && !q.get<std::string>().empty()) questions.push_back(q.get<std::string>());
+            }
+            auto kept = assistant.Utterances().KeepAsCase(body->value("name", ""), questions, ListeningArgs(config),
+                                                          LocalAudioCasesDir(config));
+            if (!kept) return SendError(res, 400, kept.error());
+            SendJson(res, json{{"ok", true}, {"file", *kept}});
+        });
+        server.Get("/api/train", [this, onThisPc](const httplib::Request& req, httplib::Response& res) {
+            if (!onThisPc(req, res)) return;
+            json prompts = json::array();
+            for (const auto& p : TrainingPrompts(config)) prompts.push_back({{"expect", ExpectName(p.expect)}, {"text", p.text}});
+            SendJson(res, json{{"training", assistant.Training()},
+                               {"available", info.mode == "voice" && assistant.Utterances().Enabled()},
+                               {"settingsFile", info.settingsFile.string()},
+                               {"prompts", prompts}});
+        });
+        server.Post("/api/train", [this, onThisPc](const httplib::Request& req, httplib::Response& res) {
+            if (!onThisPc(req, res)) return;
+            auto body = Body(req, res);
+            if (!body) return;
+            if (info.mode != "voice") return SendError(res, 409, "training needs the microphone: start with ./web.ps1 -Voice");
+            if (!assistant.Utterances().Enabled()) return SendError(res, 409, "training needs --keep-utterances above 0");
+            assistant.SetTraining(body->value("on", false));
+            SendJson(res, json{{"training", assistant.Training()}});
+        });
+        server.Post("/api/train/tune", [this, onThisPc](const httplib::Request& req, httplib::Response& res) {
+            if (!onThisPc(req, res)) return;
+            auto body = Body(req, res);
+            if (!body) return;
+            std::vector<TrainingClip> clips;
+            json results = json::array();
+            for (const auto& c : body->value("clips", json::array())) {
+                const auto expect = ExpectFromName(c.value("expect", ""));
+                if (!expect || !c.contains("record")) continue;
+                TrainingClip clip{.expect = *expect, .text = c.value("text", ""),
+                                  .record = UtteranceRecord::FromJson(c["record"])};
+                // Each one becomes a test, expecting what you were asked to say.
+                std::string kept;
+                if (!clip.record.name.empty()) {
+                    auto k = assistant.Utterances().KeepAsCase(clip.record.name, ExpectedQuestions(clip, config),
+                                                               ListeningArgs(config), LocalAudioCasesDir(config));
+                    kept = k ? *k : "";
+                }
+                results.push_back({{"right", ClipRight(clip, config)}, {"kept", kept}});
+                clips.push_back(std::move(clip));
+            }
+            std::vector<UtteranceRecord> noise;
+            for (auto& r : assistant.Utterances().Recent()) {
+                if (r.voice == false) noise.push_back(std::move(r));
+            }
+            const Tuning t = TuneListening(clips, config, noise);
+            SendJson(res, json{{"tuning", t.ToJson()}, {"results", results}, {"casesDir", LocalAudioCasesDir(config).string()}});
+        });
+        server.Post("/api/train/apply", [this, onThisPc](const httplib::Request& req, httplib::Response& res) {
+            if (!onThisPc(req, res)) return;
+            auto body = Body(req, res);
+            if (!body) return;
+            const json changes = body->value("changes", json::object());
+            static const std::array allowed{"silero-threshold", "question-silence-ms", "wake-word"};
+            for (const auto& [k, v] : changes.items()) {
+                if (std::ranges::find(allowed, k) == allowed.end()) return SendError(res, 400, "training can't change " + k);
+            }
+            if (info.settingsFile.empty()) return SendError(res, 409, "no settings file");
+            if (auto ok = ApplySettings(info.settingsFile, changes); !ok) return SendError(res, 500, ok.error());
+            SendJson(res, json{{"ok", true}, {"file", info.settingsFile.string()}});
         });
 
         server.Get("/api/status", [this](const httplib::Request&, httplib::Response& res) { SendJson(res, Status()); });

@@ -2,6 +2,7 @@
 
 - [Running the tests](#running-the-tests)
 - [Audio regression tests](#audio-regression-tests)
+- [Training mode](#training-mode)
 - [CI](#ci)
 - [Releases](#releases)
 
@@ -14,10 +15,10 @@ bin/hc_tests --gtest_filter='Timer*'
 ```
 
 `bt.ps1` only builds and tests. Options for the app itself (`--text`,
-`--save-utterances DIR`, `--remote`, ...) go to `./r.ps1`, which builds and
+`--keep-utterances N`, `--remote`, ...) go to `./r.ps1`, which builds and
 then runs it, or straight to `bin/hey-computer`.
 
-`hc_tests` (343 tests) runs offline in a few seconds: the desktop, the web,
+`hc_tests` (361 tests) runs offline in a few seconds: the desktop, the web,
 the clock and the LLM are faked, the web page's API is tested over real HTTP
 on a free loopback port, LLM streaming against a local NDJSON server, and
 the plugin loader against the real dice plugin.
@@ -35,14 +36,49 @@ cmake --build build/asan && ctest --test-dir build/asan
 `hc_audio_tests` plays real recordings through the real listening loop
 (segmenter, Silero, whisper for the wake word and the question) and checks
 which questions come out. It needs the whisper models in `~/.models`, so it
-skips everything in CI and runs on your PC:
+skips everything in CI and runs on your PC, as part of `bt.ps1`.
 
-```powershell
-bin/hey-computer --save-utterances D:\wavs -v   # talk to it; each utterance becomes a WAV
-bin/hc_audio_tests                              # after adding cases
-```
+Your recordings never leave your PC and never go in the repo:
 
-[tests/audio/README.md](../tests/audio/README.md) explains how to add a case.
+1. While it listens, it keeps the last 50 things the microphone picked up
+   (`--keep-utterances`, `0` for none) in the state dir's `utterances`
+   folder, each a WAV with a `.json` saying what it made of it.
+2. The web page's **Sounds** panel (on the PC only) lists them: play one,
+   then press **Right**, **You missed that** (and type what you said) or
+   **Not for you**.
+3. That copies it to `audio-tests` in the state dir
+   (`%LOCALAPPDATA%\HeyComputer\audio-tests`) and adds a case to the
+   `cases.json` there, with the wake word and listening settings it was
+   recorded under.
+4. `bt.ps1` (or `bin/hc_audio_tests`) runs the repo's cases in
+   `tests/audio` and then yours, named `mine_...`. `HC_AUDIO_CASES=DIR`
+   points at another folder of your own.
+
+So a change that breaks how it hears *you* fails a test on your PC.
+[tests/audio/README.md](../tests/audio/README.md) has the case format.
+
+## Training mode
+
+The web page's **Train** panel (on the PC, with the microphone on:
+`./web.ps1 -Voice`) runs a two-minute session: it shows a line, you say it,
+and it shows the next. There are a dozen: the wake word alone (normally,
+quietly, from across the room), the wake word with a question (one with a
+pause in the middle), and a few lines that aren't for it. While training it
+acts on nothing.
+
+At the end it shows what it got right, keeps every clip as one of your
+audio tests (expecting what you were asked to say), and suggests settings:
+
+| If | It suggests |
+|---|---|
+| The voice detector missed you | A lower `silero-threshold`, but still above the loudest noise it has recently ignored |
+| It stopped listening before you'd finished | A longer `question-silence-ms` (400 ms more) |
+| Whisper heard your wake word as something else ("come pewter") | Adding that to `wake-word`, unless one of the "not for you" lines would have matched it |
+| It woke when it shouldn't have | Nothing automatic: a longer or rarer wake word |
+
+**Save these settings** writes them into `hey-computer.json` (keeping the
+rest); restart it to use them. Run it again afterwards to see the
+difference.
 
 ## CI
 

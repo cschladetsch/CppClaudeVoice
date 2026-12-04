@@ -94,6 +94,7 @@ int main(int argc, char** argv) {
     }
     hc::Config base;
     const auto file = configFile.value_or(hc::DefaultConfigFile());
+    const std::filesystem::path settingsFile = file;  // where training writes what it learns
     if (std::error_code ec; std::filesystem::exists(file, ec)) {
         std::ifstream in(file, std::ios::binary);
         std::stringstream text;
@@ -219,7 +220,8 @@ int main(int argc, char** argv) {
             }
             web = std::make_unique<hc::WebServer>(
                 assistant, config,
-                hc::WebServer::Info{.mode = mode, .skills = hc::ListSkills(config), .addresses = std::move(addresses)});
+                hc::WebServer::Info{.mode = mode, .skills = hc::ListSkills(config), .addresses = std::move(addresses),
+                                    .settingsFile = settingsFile});
             if (auto ok = web->Start(); !ok) {
                 spdlog::error("web page: {}", ok.error());
                 web.reset();

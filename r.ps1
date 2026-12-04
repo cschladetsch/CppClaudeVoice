@@ -17,8 +17,8 @@
 .EXAMPLE
     ./r.ps1 -SkipBuild --text
 .EXAMPLE
-    ./r.ps1 --save-utterances D:\wavs -v
-    Keep every utterance it hears as a WAV, for the audio regression tests.
+    ./r.ps1 --serve
+    Listen, and serve the web page too (its Sounds and Train panels).
 .EXAMPLE
     ./r.ps1 --remote
     Also serve the web page to your phone (QR code under Health).

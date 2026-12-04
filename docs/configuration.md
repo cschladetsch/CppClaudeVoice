@@ -108,6 +108,7 @@ or `./r.ps1` (which builds first); `b.ps1` and `bt.ps1` only build and test.
 | `location`, `units` | from your IP, `auto` | Weather home (`"Sydney"` or `"-33.87,151.21"`), `metric`/`imperial` |
 | `notes-file` | `~/Documents/HeyComputer/notes.md` | Where notes go |
 | `state-dir` | `%LOCALAPPDATA%\HeyComputer` (`~/.local/state/hey-computer` elsewhere) | Where timers, alarms and remembered facts are kept, so they survive a restart. One missed while the app was off goes off when it starts again, unless it's over 12 hours old |
+| `keep-utterances` | `50` | Keep the last N things it heard as WAVs in the state dir's `utterances` folder, for the web page's Sounds and Train panels and your own [audio tests](testing.md#audio-regression-tests). They never leave this PC; `0` keeps none |
 | `vision-model` | `qwen2.5vl:7b` | Ollama model for "what's on my screen" |
 | `image-*`, `open-image` | | [Pictures](skills.md#pictures) |
 
@@ -141,7 +142,7 @@ or `./r.ps1` (which builds first); `b.ps1` and `bt.ps1` only build and test.
 | `--login spotify\|google` | One-time browser sign-in that prints a refresh token ([accounts](accounts.md)) |
 | `--text` | Type questions instead of speaking |
 | `--listen-file FILE` | Run a recording through the pipeline (with `-v`, shows what was heard) |
-| `--save-utterances DIR` | Save every utterance it hears as a 16 kHz WAV in DIR, for the [audio regression tests](testing.md#audio-regression-tests) |
+| `--save-utterances DIR` | Keep every utterance in DIR instead of the last `keep-utterances` in the state dir |
 | `--echo-test` | Measure echo cancellation, then exit |
 | `--download-only` | Fetch all speech models, then exit |
 | `--model-home DIR` | Model folder (default `DEEPSEEK_MODEL_HOME`, else `~/.models`, shared with your other AI projects) |

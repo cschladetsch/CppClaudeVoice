@@ -382,3 +382,55 @@ TEST(WebServer, RemoteOffShowsNoLinks) {
     EXPECT_EQ(j["enabled"], false);
     EXPECT_TRUE(j["links"].empty());
 }
+
+TEST(WebServer, RecordingsAndTrainingStayOnThePc) {
+    RemoteRig r;
+    auto c = r.Client();
+    const std::string bearer = std::string{"Bearer "} + RemoteRig::kToken;
+    // Even the phone, with the token, can't list or play recordings, or train.
+    for (const char* path : {"/api/utterances", "/api/train", "/api/utterances/20261204-133334.123-000.wav"}) {
+        auto phone = c.Get(path, httplib::Headers{{"Host", r.Lan()}, {"Authorization", bearer}});
+        ASSERT_TRUE(phone);
+        EXPECT_EQ(phone->status, 403) << path;
+    }
+    auto train = c.Post("/api/train", httplib::Headers{{"Host", r.Lan()}, {"Authorization", bearer}}, R"({"on":true})",
+                        "application/json");
+    ASSERT_TRUE(train);
+    EXPECT_EQ(train->status, 403);
+}
+
+TEST(WebServer, TrainingNeedsTheMicrophone) {
+    Rig r;
+    const auto u = r.Get("/api/utterances");
+    EXPECT_EQ(u["enabled"], false);  // no state dir in tests
+    EXPECT_TRUE(u["items"].empty());
+    const auto t = r.Get("/api/train");
+    EXPECT_EQ(t["available"], false);  // web mode
+    EXPECT_GE(t["prompts"].size(), 9u);
+    EXPECT_EQ(t["prompts"][0]["expect"], "wake");
+    auto res = r.Client().Post("/api/train", R"({"on":true})", "application/json");
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 409);
+    EXPECT_FALSE(r.assistant->Training());
+    // Training can only change the listening settings.
+    auto apply = r.Client().Post("/api/train/apply", R"({"changes":{"llm":"anthropic"}})", "application/json");
+    ASSERT_TRUE(apply);
+    EXPECT_EQ(apply->status, 400);
+    auto bad = r.Client().Get("/api/utterances/..%2Fsecret.wav");
+    ASSERT_TRUE(bad);
+    EXPECT_NE(bad->status, 200);
+}
+
+TEST(WebServer, TuneScoresTheSession) {
+    Rig r;
+    const json clips = {{"clips",
+                         {{{"expect", "wake"}, {"text", "Computer"}, {"record", {{"woke", false}, {"voice", false}, {"voiceScore", 0.3}}}},
+                          {{"expect", "command"}, {"text", "Computer, what time is it"},
+                           {"record", {{"woke", true}, {"question", "what time is it"}, {"voice", true}, {"voiceScore", 0.9}}}}}}};
+    const auto t = r.Post("/api/train/tune", clips);
+    EXPECT_EQ(t["tuning"]["right"], 1);
+    EXPECT_EQ(t["tuning"]["total"], 2);
+    EXPECT_TRUE(t["tuning"]["changes"].contains("silero-threshold"));
+    EXPECT_EQ(t["results"][0]["right"], false);
+    EXPECT_EQ(t["results"][1]["right"], true);
+}

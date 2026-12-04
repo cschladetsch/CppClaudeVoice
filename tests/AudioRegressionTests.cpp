@@ -3,6 +3,7 @@
 #include "Audio.hpp"
 #include "Models.hpp"
 #include "Stt.hpp"
+#include "UtteranceLog.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <fstream>
 #include <mutex>
 
@@ -19,6 +21,8 @@ using nlohmann::json;
 namespace fs = std::filesystem;
 
 struct Case {
+    std::filesystem::path dir;  // the repo's tests/audio, or your own (local) cases
+    bool local = false;
     std::string file;
     std::vector<std::string> questions;
     std::vector<std::string> args;
@@ -27,19 +31,34 @@ struct Case {
 
 fs::path CasesDir() { return fs::path{HC_AUDIO_CASES_DIR}; }
 
-std::vector<Case> LoadCases() {
-    std::ifstream in(CasesDir() / "cases.json");
+/// Your own cases, made on the web page from your recordings: kept in the
+/// state dir, never in the repo. HC_AUDIO_CASES points elsewhere.
+fs::path LocalCasesDir() {
+    if (const char* env = std::getenv("HC_AUDIO_CASES"); env && *env) return fs::path{env};
+    return hc::LocalAudioCasesDir(hc::Config{});
+}
+
+void LoadCasesFrom(const fs::path& dir, bool local, std::vector<Case>& out) {
+    std::ifstream in(dir / "cases.json");
+    if (!in) return;
     auto j = json::parse(in, nullptr, false);
-    std::vector<Case> out;
-    if (j.is_discarded() || !j.contains("cases")) return out;
+    if (j.is_discarded() || !j.contains("cases")) return;
     for (const auto& c : j["cases"]) {
         Case k;
+        k.dir = dir;
+        k.local = local;
         k.file = c.value("file", "");
         for (const auto& q : c.value("questions", json::array())) k.questions.push_back(q.get<std::string>());
         for (const auto& a : c.value("args", json::array())) k.args.push_back(a.get<std::string>());
         k.maxWer = c.value("max-wer", 0.25);
         if (!k.file.empty()) out.push_back(std::move(k));
     }
+}
+
+std::vector<Case> LoadCases() {
+    std::vector<Case> out;
+    LoadCasesFrom(CasesDir(), false, out);
+    LoadCasesFrom(LocalCasesDir(), true, out);
     return out;
 }
 
@@ -138,7 +157,7 @@ TEST_P(AudioCase, HearsTheRightQuestions) {
     for (const auto& a : c.args) args.push_back(a);
     auto config = hc::ParseCommandLine(args);
     ASSERT_TRUE(config) << config.error();
-    auto file = hc::AudioFile::Load(CasesDir() / c.file);
+    auto file = hc::AudioFile::Load(c.dir / c.file);
     ASSERT_TRUE(file) << file.error();
     // Played as fast as it can be, not in real time.
     hc::AudioFile fast{[&] {
@@ -172,7 +191,7 @@ std::string CaseName(const testing::TestParamInfo<Case>& info) {
     for (char ch : fs::path{info.param.file}.stem().string()) {
         name.push_back(std::isalnum(static_cast<unsigned char>(ch)) ? ch : '_');
     }
-    return std::format("{}_{}", info.index, name);
+    return std::format("{}{}_{}", info.param.local ? "mine_" : "", info.index, name);
 }
 
 INSTANTIATE_TEST_SUITE_P(Recordings, AudioCase, testing::ValuesIn(LoadCases()), CaseName);

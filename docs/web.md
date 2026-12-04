@@ -47,6 +47,13 @@ recognise goes to `hey-computer`: `./web.ps1 --llm anthropic --model MODEL_ID`, 
   as a QR code.
 - **Speak replies on this phone:** shown when the page is opened from
   another device; reads replies out with that device's own voice.
+- **Sounds** (on the PC only) lists the last things the microphone picked
+  up, kept on this PC: play one, see what it made of it, and mark it
+  *Right*, *You missed that* or *Not for you* to keep it as an audio test of
+  your own ([testing.md](testing.md#audio-regression-tests)).
+- **Train** (on the PC only, with the microphone on) walks you through a
+  dozen lines to say, then shows what it got right and suggests settings
+  for your voice and room ([training mode](testing.md#training-mode)).
 - Light and dark themes (follows the system until you pick one), and it
   works at phone width.
 
@@ -143,6 +150,12 @@ All JSON. POST bodies must be sent as `application/json`.
 | `POST /api/mute` `{"muted"}` | Stops (or starts) listening to the microphone; timers still go off |
 | `POST /api/reset` | Starts a new conversation |
 | `GET /api/remote` | `{enabled, links}`: the phone links with `--remote` (only answers on the PC itself) |
+| `GET /api/utterances` | `{enabled, dir, casesDir, items}`: what it heard recently, newest first (PC only) |
+| `GET /api/utterances/NAME.wav` | One of them (PC only) |
+| `POST /api/utterances/keep` `{"name", "questions"}` | Keep it as a local audio test; `[]` = it shouldn't wake (PC only) |
+| `GET /api/train`, `POST /api/train` `{"on"}` | The training lines; start or stop training (PC only) |
+| `POST /api/train/tune` `{"clips"}` | Score a session, keep its clips as tests, suggest settings (PC only) |
+| `POST /api/train/apply` `{"changes"}` | Write those settings to `hey-computer.json` (PC only; only `silero-threshold`, `question-silence-ms` and `wake-word`) |
 
 An event is `{id, type, text, source, who, time}`:
 
@@ -187,7 +200,9 @@ this PC by one of its own names must carry a secret token:
   works too, for scripts.
 - Without the token, the page and the API answer 401.
 - With it, an `Origin` must still be the page's own address.
-- `/api/remote`, which shows the token, only answers on the PC itself.
+- `/api/remote`, which shows the token, only answers on the PC itself, as
+  do the recordings and training (`/api/utterances`, `/api/train`): a phone
+  with the token can ask questions, but can't listen to what the PC heard.
 
 It's plain HTTP on your Wi-Fi, so anyone who can watch that network could
 read the token. Use it at home, not on a shared network.

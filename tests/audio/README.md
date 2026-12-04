@@ -17,14 +17,24 @@ bin/hc_audio_tests                       # every case
 bin/hc_audio_tests --gtest_filter='*tv*' # some of them
 ```
 
-## Adding a case
+## Your own cases (they stay on your PC)
 
-1. Record yourself. The easiest way is to let the app keep what it hears:
-   `bin/hey-computer --save-utterances tests/audio/new -v`, then talk to it.
-   Each utterance is saved as a 16 kHz WAV, named by time. Any WAV, MP3 or
-   FLAC works, though, from any recorder.
-2. Move the ones worth keeping into `tests/audio/` with a name that says
-   what they are (`wake-weather-melbourne.wav`, `tv-news-no-wake.wav`).
+You don't need to edit anything here to test with your own voice. The web
+page's **Sounds** panel turns anything it recently heard into a case, and
+the **Train** panel records a whole set; both go to `audio-tests` in the
+state dir (`%LOCALAPPDATA%\HeyComputer\audio-tests`), outside the repo, and
+`hc_audio_tests` runs them after these (as `mine_...`). See
+[docs/testing.md](../../docs/testing.md#audio-regression-tests).
+
+## Adding a case to the repo
+
+Only for recordings that are fine to share (the one here is a public
+domain speech):
+
+1. Record it: any WAV, MP3 or FLAC. `--save-utterances DIR` keeps
+   everything the app hears in DIR.
+2. Put it in `tests/audio/` with a name that says what it is
+   (`tv-news-no-wake.wav`).
 3. Add a case to `cases.json`:
 
 ```json

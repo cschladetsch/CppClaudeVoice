@@ -5,6 +5,7 @@
 #include "Skill.hpp"
 
 #include <expected>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -35,12 +36,22 @@ namespace hc {
 /// this PC by its own name must then carry the secret token (from the link,
 /// kept in a SameSite=Strict cookie) and come from the page's own address.
 ///   GET  /api/remote   (this PC only) the phone links, token included
+///
+/// Recordings and training, this PC only (never from a phone):
+///   GET  /api/utterances            the last things it heard, newest first
+///   GET  /api/utterances/NAME.wav   one of them
+///   POST /api/utterances/keep       {name, questions}: make it a local test case
+///   GET  /api/train                 {training, available, prompts}
+///   POST /api/train                 {on}: start or stop training
+///   POST /api/train/tune            {clips: [{expect, text, record}]}: keep them as tests, suggest settings
+///   POST /api/train/apply           {changes}: write them to hey-computer.json
 class WebServer {
 public:
     struct Info {
         std::string mode;  // "voice", "text" or "web"
         std::vector<SkillListing> skills;
         std::vector<std::string> addresses{};  // this PC's network addresses, for --remote links
+        std::filesystem::path settingsFile{};   // hey-computer.json, where training saves its settings
     };
 
     WebServer(Assistant& assistant, const Config& config, Info info);

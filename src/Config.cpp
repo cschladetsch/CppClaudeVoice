@@ -8,6 +8,7 @@
 #include <charconv>
 #include <cstdlib>
 #include <format>
+#include <limits>
 #include <functional>
 #include <fstream>
 #include <map>
@@ -112,8 +113,10 @@ Speech recognition (whisper.cpp)
                           the PC plays through its speakers (replies, music, video)
   --echo-test             Play tones and report how much of them the mic hears, with and
                           without echo cancellation, then exit
-  --save-utterances DIR   Save every utterance it hears as a WAV in DIR, for the audio
-                          regression tests (tests/audio) or to see what it heard
+  --keep-utterances N     Keep the last N things it heard (default 50; 0 = none) as WAVs in
+                          the state dir, with what it made of each. They never leave this PC;
+                          the web page's Sounds panel plays them and turns them into tests
+  --save-utterances DIR   Keep every one, in DIR, instead
   --listen-file FILE      Listen to a recording (WAV/MP3/FLAC) instead of the microphone,
                           then exit; with -v it shows what each utterance was heard as
 
@@ -318,9 +321,11 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--vad-threshold", number(cfg.vadThreshold, "--vad-threshold")},
         {"--silence-ms", count(cfg.silenceHangover, "--silence-ms")},
         {"--question-silence-ms", count(cfg.questionSilence, "--question-silence-ms")},
+        {"--keep-utterances", number(cfg.keepUtterances, "--keep-utterances")},
         {"--save-utterances",
          [&](std::string_view v) -> std::expected<void, std::string> {
-             cfg.saveUtterances = std::filesystem::path{std::string{v}};
+             cfg.utteranceDir = std::filesystem::path{std::string{v}};
+             cfg.keepUtterances = std::numeric_limits<int>::max();
              return {};
          }},
         {"--listen-file",

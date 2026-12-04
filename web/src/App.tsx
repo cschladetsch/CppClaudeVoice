@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
 import { api, onThisPc, subscribe, type AssistantEvent, type Health, type Skill, type Status } from "./api";
 import { dictate, dictationSupported } from "./dictation";
+import { SoundsPanel, TrainPanel } from "./Recordings";
 
 const EXAMPLES = [
   "What time is it?",
@@ -56,7 +57,7 @@ export function App() {
   const [speakHere, setSpeakHere] = useState<boolean>(() => !onThisPc && load("hc.speakHere", true));
   const [theme, setTheme] = useState<Theme>(() => load("hc.theme", "auto"));
   const [listening, setListening] = useState(false);
-  const [panel, setPanel] = useState<"none" | "skills" | "health">("none");
+  const [panel, setPanel] = useState<"none" | "skills" | "health" | "sounds" | "train">("none");
   const showSkills = panel === "skills";
   const stopDictation = useRef<(() => void) | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -132,7 +133,7 @@ export function App() {
     return "ready";
   }, [events]);
 
-  const transcript = useMemo(() => events.filter((e) => e.type !== "state" && e.type !== "muted"), [events]);
+  const transcript = useMemo(() => events.filter((e) => !["state", "muted", "utterance", "trained"].includes(e.type)), [events]);
 
   // Braces matter: newer browsers return a promise from scrollIntoView, and
   // React would call whatever an effect returns as its cleanup.
@@ -239,6 +240,26 @@ export function App() {
           >
             Health
           </button>
+          {onThisPc && (
+            <>
+              <button
+                className="ghost"
+                onClick={() => setPanel((p) => (p === "sounds" ? "none" : "sounds"))}
+                aria-expanded={panel === "sounds"}
+                title="The last things the microphone heard, kept on this PC"
+              >
+                Sounds
+              </button>
+              <button
+                className="ghost"
+                onClick={() => setPanel((p) => (p === "train" ? "none" : "train"))}
+                aria-expanded={panel === "train"}
+                title="Teach it your voice and room"
+              >
+                Train
+              </button>
+            </>
+          )}
           <button
             className="ghost"
             title="Theme: follow the system, light or dark"
@@ -287,6 +308,8 @@ export function App() {
 
         {showSkills && <SkillsPanel skills={skills} onPick={(p) => { setInput(p); inputRef.current?.focus(); }} />}
         {panel === "health" && <HealthPanel />}
+        {panel === "sounds" && <SoundsPanel events={events} />}
+        {panel === "train" && <TrainPanel events={events} />}
       </div>
 
       <footer className="composer">

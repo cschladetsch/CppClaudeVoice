@@ -10,6 +10,7 @@
 #include "SkillRouter.hpp"
 #include "Stt.hpp"
 #include "Tts.hpp"
+#include "UtteranceLog.hpp"
 #include "WakeWord.hpp"
 
 #include <atomic>
@@ -112,6 +113,12 @@ public:
     void NewConversation();
     /// Stops listening (the tray's or the page's "mute"): what the microphone
     /// hears is dropped; timers still go off. Thread-safe.
+    /// Training: each attempt (wake word, command or not) is reported as a
+    /// "trained" event holding its UtteranceRecord as JSON, and nothing is
+    /// acted on or answered. Needs the utterance log.
+    void SetTraining(bool on);
+    [[nodiscard]] bool Training() const { return training_.load(); }
+
     void SetMuted(bool muted);
     [[nodiscard]] bool Muted() const { return muted_.load(); }
     /// No microphone or console: just announce timers until stop (--web-only).
@@ -138,6 +145,9 @@ public:
     };
     [[nodiscard]] Health GetHealth() const;
     static std::string_view KindName(Response::Kind kind);
+
+    /// The recent utterances kept on this PC (off in tests and --listen-file).
+    UtteranceLog& Utterances() { return utterances_; }
 
 private:
     enum class State { Idle, AwaitQuestion, Continue };
@@ -197,7 +207,10 @@ private:
     std::optional<BargeInListener::Heard> bargedIn_;  // set when the last Say was interrupted
     std::atomic<std::size_t> skippedNoise_{0};
     std::atomic<bool> muted_{false};
-    std::size_t savedCount_ = 0;  // --save-utterances file numbering
+    UtteranceLog utterances_;     // the last few things it heard, kept on this PC
+    std::atomic<bool> training_{false};
+    std::optional<UtteranceRecord> lastRecord_;  // the newest one, for training
+    void Trained(UtteranceRecord record);
     long long heardMs_ = -1;      // whisper time for the utterance being answered
     void Record(Timing t);
     mutable std::mutex timingsMutex_;

@@ -622,3 +622,57 @@ TEST(Mute, MutedHearsNothing) {
     EXPECT_TRUE(rig.llm.asked.empty());
     EXPECT_TRUE(assistant.GetHealth().muted);
 }
+
+TEST(Training, ReportsEachAttemptAndAnswersNothing) {
+    Rig rig;
+    const auto dir = std::filesystem::temp_directory_path() / "hc-training-assistant";
+    std::filesystem::remove_all(dir);
+    rig.config.stateDir = dir;
+    rig.script.Say("computer", milliseconds{800}).Pause(milliseconds{3000});
+    rig.script.Say("computer what time is it", milliseconds{1500}).Pause(milliseconds{3000});
+    rig.script.Say("pass me that", milliseconds{1200}).Pause(milliseconds{3000});
+    const std::atomic<bool> stop{false};
+    hc::Assistant assistant{rig.config, rig.llm, rig.skills, rig.speech,
+                            hc::Assistant::Ears{.mic = rig.script, .wake = rig.stt, .stt = rig.stt, .now = [&rig] { return rig.now; }}};
+    std::vector<nlohmann::json> trained;
+    int clips = 0;
+    assistant.SetEventSink([&](const hc::Assistant::Event& e) {
+        if (e.type == "trained") trained.push_back(nlohmann::json::parse(e.text));
+        if (e.type == "utterance") ++clips;
+    });
+    assistant.SetTraining(true);
+    assistant.Run(stop);
+
+    EXPECT_TRUE(rig.llm.asked.empty());  // nothing answered
+    EXPECT_GE(clips, 3);
+    ASSERT_EQ(trained.size(), 3u);
+    EXPECT_EQ(trained[0]["woke"], true);
+    EXPECT_EQ(trained[0]["question"], "");
+    EXPECT_EQ(trained[1]["woke"], true);
+    EXPECT_EQ(trained[1]["question"], "what time is it");
+    EXPECT_EQ(trained[2]["woke"], false);
+    EXPECT_EQ(trained[2]["heard"], "pass me that");
+    for (const auto& t : trained) EXPECT_TRUE(assistant.Utterances().Wav(t["name"].get<std::string>())) << t.dump();
+    std::filesystem::remove_all(dir);
+}
+
+TEST(Training, RecentUtterancesAreKeptWhenNotTraining) {
+    Rig rig;
+    const auto dir = std::filesystem::temp_directory_path() / "hc-ring-assistant";
+    std::filesystem::remove_all(dir);
+    rig.config.stateDir = dir;
+    rig.config.keepUtterances = 2;
+    rig.script.Say("the telly is on", milliseconds{1200}).Pause(milliseconds{2000});
+    rig.script.Say("computer what time is it", milliseconds{1500}).Pause(milliseconds{3000});
+    rig.script.Say("computer what day is it", milliseconds{1500}).Pause(milliseconds{3000});
+    const std::atomic<bool> stop{false};
+    hc::Assistant assistant{rig.config, rig.llm, rig.skills, rig.speech,
+                            hc::Assistant::Ears{.mic = rig.script, .wake = rig.stt, .stt = rig.stt, .now = [&rig] { return rig.now; }}};
+    assistant.Run(stop);
+    EXPECT_EQ(rig.llm.asked.size(), 2u);
+    const auto recent = assistant.Utterances().Recent();
+    ASSERT_EQ(recent.size(), 2u);
+    EXPECT_EQ(recent[0].question, "what day is it");
+    EXPECT_TRUE(recent[0].woke);
+    std::filesystem::remove_all(dir);
+}

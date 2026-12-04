@@ -48,8 +48,10 @@ add_library(hc_core STATIC
     StreamText.cpp
     Tray.cpp
     Stt.cpp
+    Training.cpp
     Tts.cpp
     Utterance.cpp
+    UtteranceLog.cpp
     Volume.cpp
     WakeWord.cpp
     WebServer.cpp

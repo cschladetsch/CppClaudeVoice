@@ -123,7 +123,8 @@ struct Config {
     bool echoTest = false;           // --echo-test: measure it, then exit
     int captureDevice = -1;          // -1 = system default
     std::optional<std::filesystem::path> listenFile;  // --listen-file: a recording instead of the mic
-    std::optional<std::filesystem::path> saveUtterances;  // --save-utterances DIR: each heard utterance as a WAV
+    int keepUtterances = 50;  // --keep-utterances: the last N things it heard, as WAVs on this PC (0 = none)
+    std::optional<std::filesystem::path> utteranceDir;  // --save-utterances DIR: there instead, keeping all
     bool listDevices = false;
 
     // Text to speech

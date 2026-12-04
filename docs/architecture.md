@@ -482,6 +482,8 @@ a temporary file and renamed, so a crash never leaves half a file:
 | `timers.json`, `alarms.json` | Running timers and alarms. One that came due while the app was off goes off at start-up, unless it's more than 12 hours stale |
 | `memory.json` | Facts from "remember that ...". They're added to the system prompt of every LLM question, for both backends, under "Things the user asked you to remember" |
 | `remote.json` | The secret token for `--remote` (the phone link) |
+| `utterances/` | The last 50 things the microphone picked up (`--keep-utterances`), each a WAV and a `.json`: Silero's verdict and score, what whisper heard, whether it took it as meant for it, the question. Written by `UtteranceLog`; the oldest go as new ones come |
+| `audio-tests/` | Your own audio regression cases, made from those on the web page (Sounds, Train) |
 
 The conversation itself isn't kept: it clears after 10 idle minutes, and
 on restart.

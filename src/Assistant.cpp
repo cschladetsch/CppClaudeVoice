@@ -130,7 +130,8 @@ Assistant::Assistant(const Config& config, ChatBackend& llm, SkillSet& skills, S
       segmenter_(MakeSegmenterConfig(config)),
       wake_(config.wakeWords),
       acks_(config.acknowledgements),
-      wakePrompt_(wake_.Prompt()) {}
+      wakePrompt_(wake_.Prompt()),
+      utterances_(UtteranceLogFor(config)) {}
 
 void Assistant::Run(const std::atomic<bool>& stop) {
     if (!ears_) throw std::logic_error("Assistant::Run needs a microphone and transcribers");
@@ -232,18 +233,45 @@ void Assistant::RunText(const std::atomic<bool>& stop) {
 
 void Assistant::OnUtterance(std::span<const float> pcm) {
     const double seconds = static_cast<double>(pcm.size()) / kCaptureRate;
-    if (config_.saveUtterances) {
-        const auto stamp = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-        const auto file = *config_.saveUtterances / std::format("{:%Y%m%d-%H%M%S}-{:03}.wav", stamp, savedCount_++ % 1000);
-        if (auto ok = SaveWav16k(file, pcm); !ok) spdlog::warn("{}", ok.error());
-        else spdlog::debug("saved {}", file.string());
-    }
+    // Keep it, with what became of it, for the Sounds panel and local tests.
+    auto record = utterances_.Start(pcm, state_ == State::Idle            ? "wake"
+                                         : state_ == State::AwaitQuestion ? "question"
+                                                                          : "rest of question");
+    bool outcome = false;  // training: this clip settles the attempt (it didn't wake, or woke alone)
+    struct Finish {
+        Assistant& self;
+        std::optional<UtteranceRecord>& r;
+        bool& outcome;
+        ~Finish() {
+            if (!r) return;
+            self.utterances_.Finish(*r);
+            self.lastRecord_ = *r;
+            self.Emit({.type = "utterance", .text = r->name});  // the Sounds panel follows these
+            if (outcome && self.training_) self.Trained(*r);
+        }
+    } finish{*this, record, outcome};
 
     if (state_ == State::Continue) {
         // More speech after a pause: it's the rest of the question.
         spdlog::debug("question continues ({:.1f}s)", seconds);
         pending_.insert(pending_.end(), pcm.begin(), pcm.end());
         const std::string all = Question(pending_);
+        if (record) {
+            record->question = all.empty() ? pendingQuestion_ : all;
+            record->woke = true;
+        }
+        if (training_ && lastRecord_) {
+            // The wake phrase and the rest, as one clip, so it makes one test case.
+            if (auto whole = utterances_.Start(pending_, "training")) {
+                auto merged = *lastRecord_;
+                merged.name = whole->name;
+                merged.time = whole->time;
+                merged.seconds = whole->seconds;
+                merged.state = "training";
+                utterances_.Finish(merged);
+                lastRecord_ = merged;
+            }
+        }
         pending_.clear();
         Answer(all.empty() ? std::exchange(pendingQuestion_, {}) : all);
         pendingQuestion_.clear();
@@ -253,9 +281,15 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
     // Noise, music without singing, a door: not worth asking whisper about.
     // (A question already under way is never cut short, though.)
     if (ears_->vad) {
-        if (auto voiced = ears_->vad->HasSpeech(pcm); voiced && !*voiced) {
+        auto voiced = ears_->vad->HasSpeech(pcm);
+        if (record && voiced) {
+            record->voice = *voiced;
+            record->voiceScore = ears_->vad->LastScore();
+        }
+        if (voiced && !*voiced) {
             spdlog::debug("no voice in {:.1f}s of sound; ignored", seconds);
             ++skippedNoise_;
+            outcome = state_ == State::Idle;
             return;
         } else if (!voiced) {
             spdlog::debug("voice detector: {}", voiced.error());
@@ -264,11 +298,19 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
 
     if (state_ == State::AwaitQuestion) {
         const std::string question = Question(pcm);
+        if (record) {
+            record->heard = record->question = question;
+            record->woke = !question.empty();  // already awake: a question is meant for it
+        }
         spdlog::debug("{} ({:.1f}s): '{}'", followUpWindow_ ? "follow-up" : "question", seconds, question);
         if (question.empty()) {
             // Noise, or they said the wake phrase again: keep waiting.
             deadline_ = Now() + (followUpWindow_ ? config_.followUpTimeout : config_.commandTimeout);
             return;
+        }
+        if (IsSilenceHallucination(question) && record) {
+            record->question.clear();
+            record->woke = false;
         }
         if (followUpWindow_ && IsDismissal(question)) {
             spdlog::info("'{}': done for now", question);
@@ -293,11 +335,16 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
     heardMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - wakeStart).count();
     if (!heard) {
         spdlog::error("{}", heard.error());
+        outcome = true;
         return;
     }
     spdlog::debug("heard ({:.1f}s): '{}'", seconds, *heard);
+    if (record) record->heard = *heard;
     const auto match = wake_.Find(*heard);
-    if (!match) return;
+    if (!match) {
+        outcome = true;
+        return;
+    }
 
     std::string question = match->remainder;
     const bool sameModel = &ears_->wake == &ears_->stt;
@@ -305,7 +352,19 @@ void Assistant::OnUtterance(std::span<const float> pcm) {
         // The question continues past the wake window, or deserves the better model.
         question = Question(pcm);
     }
+    if (record) {
+        record->woke = true;
+        record->question = question;
+    }
 
+    if (question.empty() && training_) {
+        // The wake word alone: that's the whole attempt.
+        if (config_.chime) Cue({440.0f, 660.0f});
+        outcome = true;
+        ears_->mic.Flush();
+        segmenter_.Reset();
+        return;
+    }
     if (question.empty()) {
         std::cout << "[listening...]\n" << std::flush;
         Acknowledge();
@@ -470,7 +529,27 @@ void Assistant::Report(const Response& r) {
     std::cout << Speaker(r) << ": " << DisplayText(r.text) << '\n' << std::flush;
 }
 
+void Assistant::Trained(UtteranceRecord record) {
+    Emit({.type = "trained", .text = record.ToJson().dump()});
+}
+
+void Assistant::SetTraining(bool on) {
+    training_ = on;
+    spdlog::info(on ? "training: listening, answering nothing" : "training over");
+}
+
 void Assistant::Answer(const std::string& question) {
+    if (training_ && ears_) {
+        // Not acted on: only how it was heard matters.
+        std::cout << "Heard (training): " << question << '\n' << std::flush;
+        auto r = lastRecord_.value_or(UtteranceRecord{});
+        r.woke = true;
+        r.question = question;
+        Trained(std::move(r));
+        if (config_.chime) Cue({660.0f, 880.0f});
+        Resume(false);
+        return;
+    }
     std::cout << "You: " << question << '\n' << std::flush;
     Emit({.type = "you", .text = question, .source = ears_ ? "voice" : "text"});
     Emit({.type = "state", .text = "thinking"});
