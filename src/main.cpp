@@ -213,8 +213,13 @@ int main(int argc, char** argv) {
     std::unique_ptr<hc::Tray> tray;
     auto serve = [&](hc::Assistant& assistant, std::string mode) -> bool {
         if (config.serve) {
+            std::vector<std::string> addresses;
+            if (config.remote) {
+                if (auto a = hc::SystemDesktop()->LocalAddresses()) addresses = std::move(*a);
+            }
             web = std::make_unique<hc::WebServer>(
-                assistant, config, hc::WebServer::Info{.mode = mode, .skills = hc::ListSkills(config)});
+                assistant, config,
+                hc::WebServer::Info{.mode = mode, .skills = hc::ListSkills(config), .addresses = std::move(addresses)});
             if (auto ok = web->Start(); !ok) {
                 spdlog::error("web page: {}", ok.error());
                 web.reset();

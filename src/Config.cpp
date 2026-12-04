@@ -136,6 +136,10 @@ Web page (./web.ps1 builds and starts it)
   --serve                 Also serve the web page and its API at http://127.0.0.1:8766
   --web-only              Serve the page with no microphone or console input (implies --serve)
   --web-port N            Port (default 8766)
+  --remote                Let your phone (or another PC on your network) use the page: it
+                          listens on every address and asks for a secret link, printed at
+                          start-up and shown as a QR code under Health
+  --remote-token TOKEN    The secret in that link (default: made once, kept in --state-dir)
   --web-host HOST         Address to listen on (default 127.0.0.1; anything else lets other
                           machines drive this PC, including your actions.json commands)
   --web-root DIR          The built page (default web/dist in the repo)
@@ -382,6 +386,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
              return {};
          }},
         {"--web-host", text(cfg.webHost)},
+        {"--remote-token", text(cfg.remoteToken)},
         {"--web-port", number(cfg.webPort, "--web-port")},
         {"--web-root",
          [&](std::string_view v) -> std::expected<void, std::string> {
@@ -413,6 +418,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
         {"--no-silero", &noSilero},
         {"--no-skill-router", &noSkillRouter},
         {"--no-tray", &noTray},
+        {"--remote", &cfg.remote},
         {"--echo-test", &cfg.echoTest},
         {"--follow-up", &cfg.followUp},  // the default; kept so old configs still parse
         {"--no-follow-up", &noFollowUp},
@@ -470,6 +476,7 @@ std::expected<Config, std::string> ParseCommandLine(std::span<const std::string_
     }
     if (noFollowUp) cfg.followUp = false;
     if (cfg.webOnly) cfg.serve = true;
+    if (cfg.remote) cfg.serve = true;
     if (cfg.llm == LlmBackend::Anthropic && cfg.model.empty() && !cfg.showHelp) {
         return std::unexpected("--llm anthropic needs a model: --model ID, or \"model\": \"ID\" in hey-computer.json");
     }

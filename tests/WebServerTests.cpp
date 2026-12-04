@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <format>
 #include <mutex>
 #include <thread>
 
@@ -250,4 +251,134 @@ TEST(WebServer, MuteFromThePage) {
     EXPECT_EQ(r.Get("/api/status")["muted"], true);
     r.Post("/api/mute", {{"muted", false}});
     EXPECT_FALSE(r.assistant->Muted());
+}
+
+TEST(WebServer, RemoteHelpers) {
+    EXPECT_TRUE(hc::IsLoopbackAddress("127.0.0.1"));
+    EXPECT_TRUE(hc::IsLoopbackAddress("::1"));
+    EXPECT_TRUE(hc::IsLoopbackAddress("::ffff:127.0.0.1"));
+    EXPECT_FALSE(hc::IsLoopbackAddress("192.168.1.20"));
+    EXPECT_FALSE(hc::IsLoopbackAddress("1270.0.0.1x"));
+    EXPECT_EQ(hc::RequestToken("a=1; hc_token=abc; b=2", "", ""), "abc");
+    EXPECT_EQ(hc::RequestToken("", "Bearer xyz", "q"), "xyz");
+    EXPECT_EQ(hc::RequestToken("other=1", "", "q"), "q");
+    EXPECT_EQ(hc::RequestToken("", "", ""), "");
+    EXPECT_TRUE(hc::SameSecret("abcdef", "abcdef"));
+    EXPECT_FALSE(hc::SameSecret("abcdef", "abcdeg"));
+    EXPECT_FALSE(hc::SameSecret("abc", "abcdef"));
+    EXPECT_FALSE(hc::SameSecret("", ""));  // no token never matches
+}
+
+namespace {
+
+/// A server started with --remote and a known token. Requests carry a LAN
+/// Host header, so the server treats them as coming from the phone.
+struct RemoteRig {
+    static constexpr const char* kToken = "0123456789abcdef0123456789abcdef";
+    FakeLlm llm;
+    SilentSpeech speech;
+    hc::SkillSet skills;
+    hc::Config config = [] {
+        hc::Config c;
+        c.webPort = 0;
+        c.chime = false;
+        c.refine = false;
+        c.remote = true;
+        c.remoteToken = kToken;
+        return c;
+    }();
+    std::unique_ptr<hc::Assistant> assistant;
+    std::unique_ptr<hc::WebServer> server;
+
+    RemoteRig() {
+        assistant = std::make_unique<hc::Assistant>(config, llm, skills, speech, std::nullopt);
+        server = std::make_unique<hc::WebServer>(*assistant, config,
+                                                 hc::WebServer::Info{.mode = "web", .skills = {},
+                                                                     .addresses = {"192.168.1.20", "fe80::1"}});
+        auto ok = server->Start();
+        EXPECT_TRUE(ok.has_value()) << (ok ? "" : ok.error());
+    }
+    ~RemoteRig() { server->Stop(); }
+
+    httplib::Client Client() const {
+        httplib::Client c{"127.0.0.1", server->Port()};
+        c.set_read_timeout(5, 0);
+        return c;
+    }
+    std::string Lan() const { return std::format("192.168.1.20:{}", server->Port()); }
+};
+
+}  // namespace
+
+TEST(WebServer, RemoteNeedsTheToken) {
+    RemoteRig r;
+    auto c = r.Client();
+    const httplib::Headers lan{{"Host", r.Lan()}};
+    auto api = c.Get("/api/status", lan);
+    ASSERT_TRUE(api);
+    EXPECT_EQ(api->status, 401);
+    auto page = c.Get("/", lan);
+    ASSERT_TRUE(page);
+    EXPECT_EQ(page->status, 401);
+    EXPECT_NE(page->body.find("Open the link"), std::string::npos);
+    auto wrong = c.Get("/api/status", httplib::Headers{{"Host", r.Lan()}, {"Cookie", "hc_token=nope"}});
+    ASSERT_TRUE(wrong);
+    EXPECT_EQ(wrong->status, 401);
+    EXPECT_TRUE(r.llm.asked.empty());
+}
+
+TEST(WebServer, RemoteLinkSetsACookie) {
+    RemoteRig r;
+    auto c = r.Client();
+    auto first = c.Get(std::string{"/?token="} + RemoteRig::kToken, httplib::Headers{{"Host", r.Lan()}});
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->status, 200);
+    const auto cookie = first->get_header_value("Set-Cookie");
+    EXPECT_NE(cookie.find(std::string{"hc_token="} + RemoteRig::kToken), std::string::npos);
+    EXPECT_NE(cookie.find("HttpOnly"), std::string::npos);
+    EXPECT_NE(cookie.find("SameSite=Strict"), std::string::npos);
+
+    // The page's own requests then carry the cookie, from its own address.
+    const std::string withCookie = std::string{"hc_token="} + RemoteRig::kToken;
+    auto ask = c.Post("/api/ask",
+                      httplib::Headers{{"Host", r.Lan()}, {"Cookie", withCookie}, {"Origin", "http://" + r.Lan()}},
+                      R"({"text":"hello"})", "application/json");
+    ASSERT_TRUE(ask);
+    EXPECT_EQ(ask->status, 200) << ask->body;
+    EXPECT_EQ(r.llm.asked.size(), 1u);
+
+    // Even with the cookie, another site's page can't call in.
+    auto evil = c.Post("/api/ask",
+                       httplib::Headers{{"Host", r.Lan()}, {"Cookie", withCookie}, {"Origin", "https://evil.example"}},
+                       R"({"text":"hello"})", "application/json");
+    ASSERT_TRUE(evil);
+    EXPECT_EQ(evil->status, 403);
+    EXPECT_EQ(r.llm.asked.size(), 1u);
+}
+
+TEST(WebServer, RemoteLinksOnlyOnThePc) {
+    RemoteRig r;
+    auto c = r.Client();
+    auto local = c.Get("/api/remote");
+    ASSERT_TRUE(local);
+    ASSERT_EQ(local->status, 200);
+    const auto j = json::parse(local->body);
+    EXPECT_EQ(j["enabled"], true);
+    ASSERT_EQ(j["links"].size(), 1u);  // IPv4 only
+    EXPECT_EQ(j["links"][0], std::format("http://192.168.1.20:{}/?token={}", r.server->Port(), RemoteRig::kToken));
+    // The PC's own page still works without a token.
+    auto status = c.Get("/api/status");
+    ASSERT_TRUE(status);
+    EXPECT_EQ(status->status, 200);
+    // From the phone, even with the token, the links stay on the PC.
+    auto phone = c.Get("/api/remote", httplib::Headers{{"Host", r.Lan()}, {"Authorization", std::string{"Bearer "} + RemoteRig::kToken}});
+    ASSERT_TRUE(phone);
+    EXPECT_EQ(phone->status, 403);
+}
+
+TEST(WebServer, RemoteOffShowsNoLinks) {
+    Rig r;
+    const auto j = r.Get("/api/remote");
+    EXPECT_EQ(j["enabled"], false);
+    EXPECT_TRUE(j["links"].empty());
 }

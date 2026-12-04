@@ -30,11 +30,17 @@ namespace hc {
 /// from this server's own page (or the Vite dev server on :5173), and on
 /// loopback the Host must be 127.0.0.1, localhost or [::1], so another web
 /// site can't drive this PC or read its history through your browser.
+///
+/// With --remote it also listens on the network. A request that isn't from
+/// this PC by its own name must then carry the secret token (from the link,
+/// kept in a SameSite=Strict cookie) and come from the page's own address.
+///   GET  /api/remote   (this PC only) the phone links, token included
 class WebServer {
 public:
     struct Info {
         std::string mode;  // "voice", "text" or "web"
         std::vector<SkillListing> skills;
+        std::vector<std::string> addresses{};  // this PC's network addresses, for --remote links
     };
 
     WebServer(Assistant& assistant, const Config& config, Info info);
@@ -63,5 +69,14 @@ bool AllowedOrigin(std::string_view origin, int port);
 /// True if a Host header names this PC's loopback on `port`, so a web site
 /// can't reach the API by pointing its own name at 127.0.0.1.
 bool AllowedHost(std::string_view host, int port);
+
+/// 127.0.0.1, ::1, ::ffff:127.0.0.1 and the like.
+bool IsLoopbackAddress(std::string_view address);
+
+/// The token a request carries: the hc_token cookie, a Bearer header or ?token=.
+std::string RequestToken(std::string_view cookieHeader, std::string_view authorization, std::string_view query);
+
+/// Equal, in time that doesn't depend on where they differ.
+bool SameSecret(std::string_view a, std::string_view b);
 
 }  // namespace hc

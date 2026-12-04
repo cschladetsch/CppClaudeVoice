@@ -188,6 +188,7 @@ Gmail and Spotify.
 ```powershell
 ./web.ps1            # build and start it, then open http://127.0.0.1:8766/
 ./web.ps1 -Voice     # and keep listening on the microphone; the page shows what you say live
+./web.ps1 --remote   # and let your phone use it over Wi-Fi: scan the QR code under Health
 ```
 
 A React page in [`web/`](web) with the assistant as its backend: type or

@@ -3,6 +3,7 @@
 #include "Http.hpp"
 
 #include "Paths.hpp"
+#include "StateFile.hpp"
 
 #include <httplib.h>
 #include <nlohmann/json.hpp>
@@ -13,6 +14,7 @@
 #include <deque>
 #include <format>
 #include <mutex>
+#include <random>
 #include <thread>
 
 namespace hc {
@@ -70,6 +72,51 @@ bool AllowedHost(std::string_view host, int port) {
     return false;
 }
 
+bool IsLoopbackAddress(std::string_view a) {
+    return a == "::1" || a.starts_with("127.") || a.starts_with("::ffff:127.");
+}
+
+std::string RequestToken(std::string_view cookie, std::string_view authorization, std::string_view query) {
+    if (authorization.starts_with("Bearer ")) return std::string{authorization.substr(7)};
+    for (std::size_t pos = 0; pos < cookie.size();) {
+        auto end = cookie.find(';', pos);
+        if (end == std::string_view::npos) end = cookie.size();
+        auto part = cookie.substr(pos, end - pos);
+        while (!part.empty() && part.front() == ' ') part.remove_prefix(1);
+        if (part.starts_with("hc_token=")) return std::string{part.substr(9)};
+        pos = end + 1;
+    }
+    return std::string{query};
+}
+
+bool SameSecret(std::string_view a, std::string_view b) {
+    if (a.size() != b.size() || a.empty()) return false;
+    unsigned char diff = 0;
+    for (std::size_t i = 0; i < a.size(); ++i) diff |= static_cast<unsigned char>(a[i] ^ b[i]);
+    return diff == 0;
+}
+
+namespace {
+
+std::string NewToken() {
+    std::random_device rd;
+    std::string t;
+    for (int i = 0; i < 4; ++i) t += std::format("{:08x}", rd());
+    return t;
+}
+
+/// --remote-token, else the one kept in the state dir, else a new one (saved).
+std::string RemoteToken(const Config& config) {
+    if (!config.remoteToken.empty()) return config.remoteToken;
+    const StateFile file = StateFileFor(config, "remote.json");
+    if (auto saved = file.Load(); saved.is_object() && saved.value("token", "").size() >= 16) return saved["token"];
+    std::string token = NewToken();
+    file.Save(json{{"token", token}});
+    return token;
+}
+
+}  // namespace
+
 struct WebServer::Impl {
     Assistant& assistant;
     const Config& config;
@@ -78,6 +125,16 @@ struct WebServer::Impl {
     std::jthread listener;
     int port = 0;
     bool loopback = true;
+    std::string token;  // --remote: what a request from elsewhere must carry
+
+    std::vector<std::string> RemoteLinks() const {
+        std::vector<std::string> out;
+        for (const auto& a : info.addresses) {
+            if (a.find(':') != std::string::npos) continue;  // IPv4 only: easier to type, and what phones use at home
+            out.push_back(std::format("http://{}:{}/?token={}", a, port, token));
+        }
+        return out;
+    }
 
     std::mutex mutex;
     std::condition_variable changed;
@@ -225,23 +282,67 @@ struct WebServer::Impl {
         // no-cors fetch can't reach us without a CORS preflight we never
         // answer), and only from our own page.
         server.set_pre_routing_handler([this](const httplib::Request& req, httplib::Response& res) {
-            // A web site that points its own name at 127.0.0.1 (DNS rebinding)
-            // still sends that name as Host, so on loopback only our names pass.
-            if (loopback && !AllowedHost(req.get_header_value("Host"), port)) {
-                SendError(res, 403, "unknown host");
-                return httplib::Server::HandlerResponse::Handled;
-            }
+            const std::string host = req.get_header_value("Host");
             const std::string origin = req.get_header_value("Origin");
-            if (!AllowedOrigin(origin, port)) {
-                spdlog::warn("web: refused a request from {}", origin);
-                SendError(res, 403, "this page may only be used from its own address");
+            // From this PC, by one of its own names. A web site that points its
+            // own name at 127.0.0.1 (DNS rebinding) still sends that name as
+            // Host, so it doesn't count; nor does a proxy such as Tailscale Serve.
+            const bool local = IsLoopbackAddress(req.remote_addr) && AllowedHost(host, port);
+            const auto refuse = [&](int status, std::string_view why) {
+                SendError(res, status, std::string{why});
                 return httplib::Server::HandlerResponse::Handled;
+            };
+            const bool ownOrigin = origin.empty() || origin == "http://" + host || origin == "https://" + host;
+            if (local) {
+                if (!AllowedOrigin(origin, port)) {
+                    spdlog::warn("web: refused a request from {}", origin);
+                    return refuse(403, "this page may only be used from its own address");
+                }
+            } else if (config.remote) {
+                const std::string given = RequestToken(req.get_header_value("Cookie"),
+                                                       req.get_header_value("Authorization"),
+                                                       req.get_param_value("token"));
+                if (!SameSecret(given, token)) {
+                    if (req.path.starts_with("/api/")) {
+                        return refuse(401, "open the link the PC shows (Health panel, or its console) first");
+                    }
+                    res.status = 401;
+                    res.set_content("<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\">"
+                                    "<title>Hey Computer</title><p>Open the link shown on the PC instead: "
+                                    "the web page's Health panel has it as a QR code, and the console "
+                                    "prints it at start-up.</p>",
+                                    "text/html; charset=utf-8");
+                    return httplib::Server::HandlerResponse::Handled;
+                }
+                if (!ownOrigin) {
+                    spdlog::warn("web: refused a request from {}", origin);
+                    return refuse(403, "this page may only be used from its own address");
+                }
+            } else if (loopback) {
+                return refuse(403, "unknown host");
+            } else if (!AllowedOrigin(origin, port) && !ownOrigin) {
+                // --web-host 0.0.0.0 without --remote: open to the network, as before.
+                spdlog::warn("web: refused a request from {}", origin);
+                return refuse(403, "this page may only be used from its own address");
             }
             if (req.method == "POST" && !req.get_header_value("Content-Type").starts_with("application/json")) {
                 SendError(res, 415, "send application/json");
                 return httplib::Server::HandlerResponse::Handled;
             }
             return httplib::Server::HandlerResponse::Unhandled;
+        });
+        // The link's ?token= becomes a cookie, so the page's own requests carry it.
+        server.set_post_routing_handler([this](const httplib::Request& req, httplib::Response& res) {
+            if (config.remote && req.has_param("token") && SameSecret(req.get_param_value("token"), token)) {
+                res.set_header("Set-Cookie",
+                               std::format("hc_token={}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict", token));
+            }
+        });
+        server.Get("/api/remote", [this](const httplib::Request& req, httplib::Response& res) {
+            if (!IsLoopbackAddress(req.remote_addr) || !AllowedHost(req.get_header_value("Host"), port)) {
+                return SendError(res, 403, "only on the PC itself");
+            }
+            SendJson(res, json{{"enabled", config.remote}, {"links", config.remote ? RemoteLinks() : std::vector<std::string>{}}});
         });
 
         server.Get("/api/status", [this](const httplib::Request&, httplib::Response& res) { SendJson(res, Status()); });
@@ -378,16 +479,21 @@ WebServer::~WebServer() { Stop(); }
 
 std::expected<void, std::string> WebServer::Start() {
     auto& d = *impl_;
-    if (d.config.webHost != "127.0.0.1" && d.config.webHost != "localhost" && d.config.webHost != "::1") {
+    if (!d.config.remote && d.config.webHost != "127.0.0.1" && d.config.webHost != "localhost" && d.config.webHost != "::1") {
         spdlog::warn("web: listening on {}: anyone who can reach this PC can use the assistant, "
                      "including your actions.json commands",
                      d.config.webHost);
     }
     d.loopback = d.config.webHost == "127.0.0.1" || d.config.webHost == "localhost" || d.config.webHost == "::1";
+    std::string bindHost = d.config.webHost;
+    if (d.config.remote) {
+        d.token = RemoteToken(d.config);
+        if (d.loopback) bindHost = "0.0.0.0";  // every address: the phone reaches it over Wi-Fi
+    }
     d.assistant.SetEventSink([&d](const Assistant::Event& e) { d.Push(e); });
     d.Routes();
-    d.port = d.config.webPort == 0 ? d.server.bind_to_any_port(d.config.webHost)
-                                   : (d.server.bind_to_port(d.config.webHost, d.config.webPort) ? d.config.webPort : -1);
+    d.port = d.config.webPort == 0 ? d.server.bind_to_any_port(bindHost)
+                                   : (d.server.bind_to_port(bindHost, d.config.webPort) ? d.config.webPort : -1);
     if (d.port <= 0) {
         d.assistant.SetEventSink({});
         return std::unexpected(std::format("can't listen on {}:{} (is another copy running?)", d.config.webHost,
@@ -395,7 +501,10 @@ std::expected<void, std::string> WebServer::Start() {
     }
     d.speaker = std::jthread{[&d](std::stop_token st) { d.SpeakLoop(st); }};
     d.listener = std::jthread{[&d] { d.server.listen_after_bind(); }};
-    spdlog::info("web page: http://{}:{}/", d.config.webHost == "0.0.0.0" ? "127.0.0.1" : d.config.webHost, d.port);
+    spdlog::info("web page: http://{}:{}/", bindHost == "0.0.0.0" ? "127.0.0.1" : bindHost, d.port);
+    if (d.config.remote) {
+        for (const auto& link : d.RemoteLinks()) spdlog::info("on your phone: {}", link);
+    }
     return {};
 }
 

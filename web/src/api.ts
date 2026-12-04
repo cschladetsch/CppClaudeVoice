@@ -79,7 +79,12 @@ export const api = {
   stop: () => post<{ ok: boolean }>("/api/stop"),
   reset: () => post<{ ok: boolean }>("/api/reset"),
   mute: (muted: boolean) => post<{ muted: boolean }>("/api/mute", { muted }),
+  /** The phone links (--remote). Only answers on the PC itself. */
+  remote: () => call<{ enabled: boolean; links: string[] }>("/api/remote"),
 };
+
+/** True when this page was opened on the PC itself rather than from a phone. */
+export const onThisPc = ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
 
 /**
  * Live events after `after`. EventSource reconnects by itself and sends

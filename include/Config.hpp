@@ -146,6 +146,8 @@ struct Config {
     std::string webHost = "127.0.0.1";
     int webPort = 8766;
     bool tray = true;  // --no-tray: no notification-area icon (Windows)
+    bool remote = false;      // --remote: the page on your network too (a phone), with a token link
+    std::string remoteToken;  // --remote-token; "" = one made once and kept in the state dir
     std::optional<std::filesystem::path> webRoot;  // default <repo>/web/dist
 
     // Storage / misc

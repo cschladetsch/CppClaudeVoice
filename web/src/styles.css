@@ -552,6 +552,23 @@ textarea {
   }
 }
 
+@media (max-width: 480px) {
+  .top .sub,
+  .top .pill {
+    display: none;
+  }
+  .top-actions {
+    gap: 4px;
+  }
+  .top-actions .ghost {
+    padding: 6px 8px;
+  }
+  .top h1 {
+    font-size: 1.05rem;
+    white-space: nowrap;
+  }
+}
+
 /* A reply still being written. */
 .caret {
   display: inline-block;
@@ -567,4 +584,21 @@ textarea {
   to {
     visibility: hidden;
   }
+}
+
+/* The phone link in the Health panel. */
+.phone .qr {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 0 10px;
+}
+.phone .qr img {
+  background: #fff;
+  border-radius: 6px;
+  image-rendering: pixelated;
+}
+.phone .link {
+  word-break: break-all;
+  font-size: 0.85em;
 }

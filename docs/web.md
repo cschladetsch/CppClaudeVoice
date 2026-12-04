@@ -20,6 +20,7 @@ recognise goes to `hey-computer`: `./web.ps1 --llm anthropic --model MODEL_ID`, 
 - [How it fits together](#how-it-fits-together)
 - [The API](#the-api)
 - [Security](#security)
+- [From your phone](#from-your-phone)
 - [Working on the page](#working-on-the-page)
 
 ## What the page does
@@ -136,6 +137,7 @@ All JSON. POST bodies must be sent as `application/json`.
 | `POST /api/stop` | Stops talking |
 | `POST /api/mute` `{"muted"}` | Stops (or starts) listening to the microphone; timers still go off |
 | `POST /api/reset` | Starts a new conversation |
+| `GET /api/remote` | `{enabled, links}`: the phone links with `--remote` (only answers on the PC itself) |
 
 An event is `{id, type, text, source, who, time}`:
 
@@ -168,6 +170,45 @@ The API can do anything you can ask the assistant to do, including your
   and a script can't send without a preflight that's never answered.
 - On loopback, the `Host` must be 127.0.0.1, localhost or [::1], so a site
   that points its own name at 127.0.0.1 (DNS rebinding) is refused too.
+
+With `--remote` it also listens on your network, and anything that isn't
+this PC by one of its own names must carry a secret token:
+
+- The token is 128 random bits, made once and kept in `remote.json` in the
+  state dir (or set with `--remote-token`). Delete that file to make a new
+  one; old links then stop working.
+- The link's `?token=` is turned into an `HttpOnly`, `SameSite=Strict`
+  cookie, and the page takes it out of the address bar. A `Bearer` header
+  works too, for scripts.
+- Without the token, the page and the API answer 401.
+- With it, an `Origin` must still be the page's own address.
+- `/api/remote`, which shows the token, only answers on the PC itself.
+
+It's plain HTTP on your Wi-Fi, so anyone who can watch that network could
+read the token. Use it at home, not on a shared network.
+
+## From your phone
+
+Start with `--remote` (or `"remote": true` in hey-computer.json; it turns on
+`serve` too). The console prints a link per network address, and the PC's
+page shows it as a QR code under **Health**. Scan it with your phone on the
+same Wi-Fi; after that the phone just needs `http://PC-ADDRESS:8766/`.
+
+On the phone, **Speak replies on this phone** reads replies out in the
+phone's own voice; **Speak replies on the PC** also works, so you can talk
+to the PC from the next room.
+
+Browsers only allow the microphone button on `https://` pages (or on the
+PC's own localhost), so on plain `http://` use the keyboard's dictation key
+instead, which works everywhere. For the page's own mic button, put it
+behind HTTPS, for example with Tailscale on both devices:
+
+```powershell
+tailscale serve --bg 8766
+```
+
+and open `https://YOUR-PC.YOUR-TAILNET.ts.net/?token=...` (the token from
+the PC's link). A proxy counts as "not this PC", so it needs the token too.
 
 ## Working on the page
 

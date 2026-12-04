@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, subscribe, type AssistantEvent, type Health, type Skill, type Status } from "./api";
+import qrcode from "qrcode-generator";
+import { api, onThisPc, subscribe, type AssistantEvent, type Health, type Skill, type Status } from "./api";
 import { dictate, dictationSupported } from "./dictation";
 
 const EXAMPLES = [
@@ -51,6 +52,8 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [speak, setSpeak] = useState<boolean>(() => load("hc.speak", false));
+  // On a phone: read replies out with the phone's own voice.
+  const [speakHere, setSpeakHere] = useState<boolean>(() => !onThisPc && load("hc.speakHere", true));
   const [theme, setTheme] = useState<Theme>(() => load("hc.theme", "auto"));
   const [listening, setListening] = useState(false);
   const [panel, setPanel] = useState<"none" | "skills" | "health">("none");
@@ -63,6 +66,18 @@ export function App() {
   useEffect(() => {
     save("hc.speak", speak);
   }, [speak]);
+  useEffect(() => {
+    if (!onThisPc) save("hc.speakHere", speakHere);
+  }, [speakHere]);
+  // Opened from the PC's link: the server has set its cookie, so take the
+  // token out of the address bar (and out of any bookmark or shared link).
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("token")) {
+      url.searchParams.delete("token");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+  }, []);
   useEffect(() => {
     save("hc.theme", theme);
     if (theme === "auto") document.documentElement.removeAttribute("data-theme");
@@ -134,6 +149,7 @@ export function App() {
       setBusy(true);
       try {
         const r = await api.ask(q, speak);
+        if (speakHere && !onThisPc && r.text) sayHere(r.text);
         if (!connected) {
           // No live stream: show the exchange from the reply itself.
           const now = Date.now();
@@ -148,7 +164,7 @@ export function App() {
         inputRef.current?.focus();
       }
     },
-    [busy, speak, connected, addEvent],
+    [busy, speak, speakHere, connected, addEvent],
   );
 
   const toggleMic = () => {
@@ -326,6 +342,12 @@ export function App() {
             <input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} />
             <span>Speak replies on the PC</span>
           </label>
+          {!onThisPc && "speechSynthesis" in window && (
+            <label className="toggle">
+              <input type="checkbox" checked={speakHere} onChange={(e) => setSpeakHere(e.target.checked)} />
+              <span>Speak replies on this phone</span>
+            </label>
+          )}
           <div className="spacer" />
           <button className="ghost small" onClick={() => void action(api.stop)} disabled={state !== "speaking"} title="Esc">
             Stop talking
@@ -442,6 +464,7 @@ function HealthPanel() {
           Up for {Math.floor(h.uptimeS / 3600)} h {Math.floor((h.uptimeS % 3600) / 60)} min
         </li>
       </ul>
+      {onThisPc && <PhonePanel />}
       <p className="hint">Recent replies, newest first: whisper, answer, first sound, done.</p>
       {recent.length === 0 ? (
         <p className="none">Nothing spoken yet.</p>
@@ -464,6 +487,58 @@ function HealthPanel() {
         </table>
       )}
     </aside>
+  );
+}
+
+/** Read a reply aloud with this device's own voice (markdown and [[cues]] left out). */
+function sayHere(text: string) {
+  if (!("speechSynthesis" in window)) return;
+  const plain = text
+    .replace(/\[\[[^\]]*\]\]/g, "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[*_`#>]+/g, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .trim();
+  if (!plain) return;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(new SpeechSynthesisUtterance(plain));
+}
+
+/** On the PC: the link (and QR code) a phone on the same network opens. */
+function PhonePanel() {
+  const [links, setLinks] = useState<string[] | null>(null);
+  useEffect(() => {
+    api
+      .remote()
+      .then((r) => setLinks(r.enabled ? r.links : []))
+      .catch(() => setLinks([]));
+  }, []);
+  if (links === null) return null;
+  if (links.length === 0) {
+    return (
+      <p className="hint">
+        To use this page from your phone, start with <code>--remote</code> (or <code>"remote": true</code> in
+        hey-computer.json).
+      </p>
+    );
+  }
+  return (
+    <div className="phone">
+      <p className="hint">On your phone (same Wi-Fi), scan this or open the link. Keep it private: it's the key.</p>
+      {links.map((link) => {
+        const qr = qrcode(0, "M");
+        qr.addData(link);
+        qr.make();
+        return (
+          <div key={link} className="qr">
+            <img src={qr.createDataURL(4, 2)} alt={`QR code for ${link}`} width={qr.getModuleCount() * 4 + 16} />
+            <a href={link} className="link">
+              {link.replace(/token=.*/, "token=…")}
+            </a>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
